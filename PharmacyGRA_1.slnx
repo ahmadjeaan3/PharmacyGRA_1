@@ -1,0 +1,8 @@
+﻿<Solution>
+  <Folder Name="/PharmacyGRA_1/">
+    <Project Path="PharmacyGRA_1/PharmacyGRA_1.csproj" />
+    <Project Path="PharmacyGRA_1/Application/PharmacyProjectGRA.Application.csproj" />
+    <Project Path="PharmacyGRA_1/Domain/PharmacyProjectGRA.Domain.csproj" />
+    <Project Path="PharmacyGRA_1/Infrastructure/PharmacyProjectGRA.Infrastructure.csproj" />
+  </Folder>
+</Solution>

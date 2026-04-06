@@ -1,0 +1,11 @@
+@PharmacyProjectGRA_Api_HostAddress = https://localhost:7118
+
+POST {{PharmacyProjectGRA_Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@pharmacy.local",
+  "password": "Admin@12345"
+}
+
+###

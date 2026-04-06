@@ -1,0 +1,16 @@
+using Microsoft.AspNetCore.Identity;
+
+namespace PharmacyProjectGRA.Domain.Entities;
+
+public class AppUser : IdentityUser<Guid>
+{
+    public string FullName { get; set; } = string.Empty;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public PharmacyProfile? PharmacyProfile { get; set; }
+    public ICollection<SearchHistory> SearchHistories { get; set; } = [];
+    public ICollection<Prediction> Predictions { get; set; } = [];
+    public ICollection<Rating> Ratings { get; set; } = [];
+    public ICollection<ChatSession> ChatSessions { get; set; } = [];
+}
