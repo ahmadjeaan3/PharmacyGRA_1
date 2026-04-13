@@ -1,0 +1,479 @@
+using Microsoft.EntityFrameworkCore;
+using PharmacyProjectGRA.Application.Abstractions.Locations;
+using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
+using PharmacyProjectGRA.Application.Common;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
+using PharmacyProjectGRA.Application.DTOs.Pharmacies;
+using PharmacyProjectGRA.Application.DTOs.Users;
+using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Infrastructure.Persistence;
+
+namespace PharmacyProjectGRA.Infrastructure.Services;
+
+public class PharmacyManagementService(
+    PharmacyDbContext context,
+    IGooglePlacesService googlePlacesService,
+    IPharmacyLocationCacheService pharmacyLocationCacheService) : IPharmacyManagementService
+{
+    public async Task<PharmacyDashboardDto> GetMyPharmacyAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        return MapDashboard(pharmacy);
+    }
+
+    public async Task<PharmacyDashboardDto> UpdateMyLocationAsync(Guid userId, UpdatePharmacyLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        pharmacy.Latitude = request.Latitude;
+        pharmacy.Longitude = request.Longitude;
+        pharmacy.LocationSyncedAtUtc = DateTime.UtcNow;
+
+        if (!string.IsNullOrWhiteSpace(request.City))
+        {
+            pharmacy.City = request.City.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Area))
+        {
+            pharmacy.Area = request.Area.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Address))
+        {
+            pharmacy.Address = request.Address.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.TimeZoneId))
+        {
+            pharmacy.TimeZoneId = request.TimeZoneId.Trim();
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return MapDashboard(pharmacy);
+    }
+
+    public async Task<PharmacyDashboardDto> LinkMyLocationAsync(Guid userId, LinkPharmacyLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var place = await pharmacyLocationCacheService.GetByPlaceIdAsync(request.PlaceId, cancellationToken)
+            ?? await googlePlacesService.GetPlaceDetailsAsync(request.PlaceId, cancellationToken)
+            ?? throw new KeyNotFoundException("External pharmacy location was not found.");
+
+        await pharmacyLocationCacheService.SaveAsync([place], cancellationToken);
+
+        pharmacy.ExternalPlaceId = place.PlaceId;
+        pharmacy.Latitude = place.Latitude;
+        pharmacy.Longitude = place.Longitude;
+        pharmacy.LocationSyncedAtUtc = DateTime.UtcNow;
+
+        if (request.OverwriteName && !string.IsNullOrWhiteSpace(place.Name))
+        {
+            pharmacy.PharmacyName = place.Name;
+        }
+
+        if (request.OverwriteAddress && !string.IsNullOrWhiteSpace(place.Address))
+        {
+            pharmacy.Address = place.Address;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return MapDashboard(pharmacy);
+    }
+
+    public async Task<IReadOnlyList<PharmacyWorkingPeriodDto>> GetMyWorkingHoursAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        return pharmacy.WorkingHours
+            .OrderBy(x => x.DayOfWeek)
+            .ThenBy(x => x.OpenTime)
+            .Select(MapWorkingHour)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<PharmacyWorkingPeriodDto>> ReplaceMyWorkingHoursAsync(Guid userId, UpdatePharmacyWorkingHoursRequest request, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+
+        context.WorkingHours.RemoveRange(pharmacy.WorkingHours.ToList());
+
+        var newPeriods = request.Periods
+            .Select(x => new WorkingHour
+            {
+                PharmacyProfileId = pharmacy.Id,
+                DayOfWeek = x.DayOfWeek,
+                OpenTime = x.IsClosed ? null : x.OpenTime,
+                CloseTime = x.IsClosed ? null : x.CloseTime,
+                IsClosed = x.IsClosed
+            })
+            .ToList();
+
+        await context.WorkingHours.AddRangeAsync(newPeriods, cancellationToken);
+        pharmacy.WorkingHours = newPeriods;
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        return newPeriods
+            .OrderBy(x => x.DayOfWeek)
+            .ThenBy(x => x.OpenTime)
+            .Select(MapWorkingHour)
+            .ToList();
+    }
+
+    public async Task<PharmacyOpenStatusDto> GetMyOpenStatusAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var status = PharmacyScheduleHelper.EvaluateOpenStatus(pharmacy, DateTimeOffset.UtcNow);
+
+        return new PharmacyOpenStatusDto
+        {
+            PharmacyId = pharmacy.Id,
+            IsOpenNow = status.IsOpenNow,
+            StatusText = status.StatusText,
+            LocalDateTime = status.LocalDateTime,
+            TimeZoneId = status.TimeZoneId
+        };
+    }
+
+    public async Task<IReadOnlyList<PharmacyInventoryItemDto>> GetMyAvailableMedicinesAsync(
+        Guid userId,
+        PharmacyInventoryQueryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var query = context.InventoryItems
+            .AsNoTracking()
+            .Include(x => x.Medicine)
+            .Where(x => x.PharmacyProfileId == pharmacy.Id);
+
+        if (request.AvailableOnly)
+        {
+            query = query.Where(x => x.IsAvailable && x.Quantity > 0);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+        {
+            var normalized = request.SearchTerm.Trim();
+            query = query.Where(x =>
+                x.Medicine.Name.Contains(normalized) ||
+                (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalized)) ||
+                (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalized)));
+        }
+
+        var items = await query
+            .OrderBy(x => x.Medicine.Name)
+            .ToListAsync(cancellationToken);
+
+        return items.Select(MapInventoryItem).ToList();
+    }
+
+    public async Task<PharmacyInventoryItemDto> AddMedicineAsync(Guid userId, UpsertPharmacyInventoryRequest request, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+
+        var medicine = await context.Medicines
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == request.MedicineId, cancellationToken)
+            ?? throw new KeyNotFoundException("Medicine was not found in the master catalog.");
+
+        var inventoryItem = await context.InventoryItems
+            .Include(x => x.Medicine)
+            .FirstOrDefaultAsync(
+                x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == request.MedicineId,
+                cancellationToken);
+
+        if (inventoryItem is null)
+        {
+            inventoryItem = new InventoryItem
+            {
+                PharmacyProfileId = pharmacy.Id,
+                MedicineId = request.MedicineId
+            };
+
+            await context.InventoryItems.AddAsync(inventoryItem, cancellationToken);
+        }
+
+        inventoryItem.Quantity = request.Quantity;
+        inventoryItem.UnitPrice = request.UnitPrice;
+        inventoryItem.IsAvailable = request.IsAvailable && request.Quantity > 0;
+        inventoryItem.ExpiryDateUtc = request.ExpiryDateUtc;
+
+        await context.SaveChangesAsync(cancellationToken);
+        inventoryItem.Medicine = medicine;
+
+        return MapInventoryItem(inventoryItem);
+    }
+
+    public async Task<PharmacyInventoryItemDto> UpdateMedicineAsync(
+        Guid userId,
+        Guid inventoryItemId,
+        UpdatePharmacyInventoryItemRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var inventoryItem = await context.InventoryItems
+            .Include(x => x.Medicine)
+            .FirstOrDefaultAsync(x => x.Id == inventoryItemId && x.PharmacyProfileId == pharmacy.Id, cancellationToken)
+            ?? throw new KeyNotFoundException("Inventory item was not found.");
+
+        inventoryItem.Quantity = request.Quantity;
+        inventoryItem.UnitPrice = request.UnitPrice;
+        inventoryItem.IsAvailable = request.IsAvailable && request.Quantity > 0;
+        inventoryItem.ExpiryDateUtc = request.ExpiryDateUtc;
+
+        await context.SaveChangesAsync(cancellationToken);
+        return MapInventoryItem(inventoryItem);
+    }
+
+    public async Task RemoveMedicineAsync(Guid userId, Guid inventoryItemId, CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var inventoryItem = await context.InventoryItems
+            .FirstOrDefaultAsync(x => x.Id == inventoryItemId && x.PharmacyProfileId == pharmacy.Id, cancellationToken)
+            ?? throw new KeyNotFoundException("Inventory item was not found.");
+
+        context.InventoryItems.Remove(inventoryItem);
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<PagedResult<MedicineDto>> SearchCatalogMedicinesAsync(MedicineQueryRequest request, CancellationToken cancellationToken = default)
+    {
+        var query = context.Medicines.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+        {
+            var normalized = request.SearchTerm.Trim();
+            query = query.Where(x =>
+                x.Name.Contains(normalized) ||
+                (x.ScientificName != null && x.ScientificName.Contains(normalized)) ||
+                (x.Manufacturer != null && x.Manufacturer.Contains(normalized)));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(x => x.Name)
+            .Skip((request.PageNumber - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .Select(x => new MedicineDto
+            {
+                Id = x.Id,
+                Name = x.Name,
+                ScientificName = x.ScientificName,
+                PurchasePrice = x.PurchasePrice,
+                SellingPrice = x.SellingPrice,
+                QuantityInStock = x.QuantityInStock,
+                Manufacturer = x.Manufacturer,
+                DosageForm = x.DosageForm,
+                PackageSize = x.PackageSize,
+                Capacity = x.Capacity,
+                Composition = x.Composition,
+                Description = x.Description,
+                RequiresPrescription = x.RequiresPrescription
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<MedicineDto>
+        {
+            Items = items,
+            PageNumber = request.PageNumber,
+            PageSize = request.PageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize)
+        };
+    }
+
+    public async Task<IReadOnlyList<UserPharmacySummaryDto>> GetRegisteredNearbyAsync(
+        double latitude,
+        double longitude,
+        int radiusInMeters,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedTake = take < 1 ? 3 : Math.Min(take, 50);
+        var normalizedRadius = radiusInMeters < 100 ? 5000 : radiusInMeters;
+
+        var pharmacies = await context.PharmacyProfiles
+            .AsNoTracking()
+            .Include(x => x.AppUser)
+            .Include(x => x.Ratings)
+            .Include(x => x.WorkingHours)
+            .Where(x => x.IsApproved && x.AppUser.IsActive && x.Latitude.HasValue && x.Longitude.HasValue)
+            .ToListAsync(cancellationToken);
+
+        var mapped = pharmacies
+            .Select(x => MapUserPharmacySummary(x, latitude, longitude))
+            .OrderBy(x => x.DistanceMeters)
+            .ToList();
+
+        var withinRadius = mapped
+            .Where(x => x.DistanceMeters <= normalizedRadius)
+            .Take(normalizedTake)
+            .ToList();
+
+        return withinRadius.Count > 0
+            ? withinRadius
+            : mapped.Take(normalizedTake).ToList();
+    }
+
+    public async Task<UserPharmacyDetailsDto?> GetRegisteredDetailsAsync(
+        Guid pharmacyId,
+        double? latitude,
+        double? longitude,
+        Guid? currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await context.PharmacyProfiles
+            .AsNoTracking()
+            .Include(x => x.AppUser)
+            .Include(x => x.Ratings)
+            .Include(x => x.WorkingHours)
+            .Include(x => x.InventoryItems)
+                .ThenInclude(x => x.Medicine)
+            .FirstOrDefaultAsync(x => x.Id == pharmacyId && x.IsApproved && x.AppUser.IsActive, cancellationToken);
+
+        if (pharmacy is null)
+        {
+            return null;
+        }
+
+        var summary = MapUserPharmacySummary(pharmacy, latitude, longitude);
+        var currentUserRating = currentUserId.HasValue
+            ? pharmacy.Ratings.FirstOrDefault(x => x.UserId == currentUserId.Value)
+            : null;
+
+        var availableMedicines = pharmacy.InventoryItems
+            .Where(x => x.IsAvailable && x.Quantity > 0)
+            .OrderBy(x => x.Medicine.Name)
+            .Select(MapInventoryItem)
+            .ToList();
+
+        return new UserPharmacyDetailsDto
+        {
+            Pharmacy = summary,
+            WorkingHours = pharmacy.WorkingHours
+                .OrderBy(x => x.DayOfWeek)
+                .ThenBy(x => x.OpenTime)
+                .Select(x => new WorkingHourDto
+                {
+                    DayOfWeek = x.DayOfWeek,
+                    OpenTime = x.OpenTime,
+                    CloseTime = x.CloseTime,
+                    IsClosed = x.IsClosed
+                })
+                .ToList(),
+            AvailableMedicines = availableMedicines,
+            AvailableMedicinesCount = availableMedicines.Count,
+            TotalInventoryItems = pharmacy.InventoryItems.Count,
+            CurrentUserRating = currentUserRating?.Score,
+            CurrentUserComment = currentUserRating?.Comment
+        };
+    }
+
+    private async Task<PharmacyProfile> GetTrackedPharmacyAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        return await context.PharmacyProfiles
+            .Include(x => x.AppUser)
+            .Include(x => x.Ratings)
+            .Include(x => x.InventoryItems)
+                .ThenInclude(x => x.Medicine)
+            .Include(x => x.WorkingHours)
+            .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("Pharmacy profile was not found for the current user.");
+    }
+
+    private static PharmacyDashboardDto MapDashboard(PharmacyProfile pharmacy)
+    {
+        var status = PharmacyScheduleHelper.EvaluateOpenStatus(pharmacy, DateTimeOffset.UtcNow);
+        var ratingsCount = pharmacy.Ratings.Count;
+        var averageRating = ratingsCount == 0 ? 0 : Math.Round(pharmacy.Ratings.Average(x => x.Score), 2);
+        var availableCount = pharmacy.InventoryItems.Count(x => x.IsAvailable && x.Quantity > 0);
+
+        return new PharmacyDashboardDto
+        {
+            PharmacyId = pharmacy.Id,
+            PharmacyName = pharmacy.PharmacyName,
+            LicenseNumber = pharmacy.LicenseNumber,
+            City = pharmacy.City,
+            Area = pharmacy.Area,
+            Address = pharmacy.Address,
+            Description = pharmacy.Description,
+            PhoneNumber = pharmacy.AppUser.PhoneNumber,
+            Latitude = pharmacy.Latitude,
+            Longitude = pharmacy.Longitude,
+            ExternalPlaceId = pharmacy.ExternalPlaceId,
+            LocationSyncedAtUtc = pharmacy.LocationSyncedAtUtc,
+            TimeZoneId = status.TimeZoneId,
+            IsApproved = pharmacy.IsApproved,
+            IsOpenNow = status.IsOpenNow,
+            StatusText = status.StatusText,
+            AverageRating = averageRating,
+            RatingsCount = ratingsCount,
+            InventoryItemsCount = pharmacy.InventoryItems.Count,
+            AvailableMedicinesCount = availableCount
+        };
+    }
+
+    private static PharmacyWorkingPeriodDto MapWorkingHour(WorkingHour workingHour) =>
+        new()
+        {
+            Id = workingHour.Id,
+            DayOfWeek = workingHour.DayOfWeek,
+            OpenTime = workingHour.OpenTime,
+            CloseTime = workingHour.CloseTime,
+            IsClosed = workingHour.IsClosed
+        };
+
+    private static PharmacyInventoryItemDto MapInventoryItem(InventoryItem inventoryItem) =>
+        new()
+        {
+            InventoryItemId = inventoryItem.Id,
+            MedicineId = inventoryItem.MedicineId,
+            MedicineName = inventoryItem.Medicine.Name,
+            ScientificName = inventoryItem.Medicine.ScientificName,
+            Manufacturer = inventoryItem.Medicine.Manufacturer,
+            DosageForm = inventoryItem.Medicine.DosageForm,
+            Capacity = inventoryItem.Medicine.Capacity,
+            SellingPrice = inventoryItem.UnitPrice,
+            Quantity = inventoryItem.Quantity,
+            IsAvailable = inventoryItem.IsAvailable,
+            ExpiryDateUtc = inventoryItem.ExpiryDateUtc,
+            RequiresPrescription = inventoryItem.Medicine.RequiresPrescription
+        };
+
+    private static UserPharmacySummaryDto MapUserPharmacySummary(PharmacyProfile pharmacy, double? userLatitude, double? userLongitude)
+    {
+        var ratingsCount = pharmacy.Ratings.Count;
+        var averageRating = ratingsCount == 0 ? 0 : Math.Round(pharmacy.Ratings.Average(x => x.Score), 2);
+        var distanceMeters = 0d;
+
+        if (userLatitude.HasValue && userLongitude.HasValue && pharmacy.Latitude.HasValue && pharmacy.Longitude.HasValue)
+        {
+            distanceMeters = DistanceHelper.CalculateDistanceMeters(
+                userLatitude.Value,
+                userLongitude.Value,
+                pharmacy.Latitude.Value,
+                pharmacy.Longitude.Value);
+        }
+
+        var status = PharmacyScheduleHelper.EvaluateOpenStatus(pharmacy, DateTimeOffset.UtcNow);
+
+        return new UserPharmacySummaryDto
+        {
+            PharmacyId = pharmacy.Id,
+            PharmacyName = pharmacy.PharmacyName,
+            City = pharmacy.City,
+            Area = pharmacy.Area,
+            Address = pharmacy.Address,
+            PhoneNumber = pharmacy.AppUser?.PhoneNumber,
+            Description = pharmacy.Description,
+            Latitude = pharmacy.Latitude,
+            Longitude = pharmacy.Longitude,
+            ExternalPlaceId = pharmacy.ExternalPlaceId,
+            DistanceMeters = distanceMeters,
+            AverageRating = averageRating,
+            RatingsCount = ratingsCount,
+            IsApproved = pharmacy.IsApproved,
+            IsOpenNow = status.IsOpenNow,
+            StatusText = status.StatusText
+        };
+    }
+}

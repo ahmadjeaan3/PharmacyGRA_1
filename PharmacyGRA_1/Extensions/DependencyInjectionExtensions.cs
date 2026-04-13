@@ -8,13 +8,18 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
+using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
+using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
+using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
 using PharmacyProjectGRA.Application.Validators.Auth;
 using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Domain.Repositories;
 using PharmacyProjectGRA.Infrastructure.Authentication;
+using PharmacyProjectGRA.Infrastructure.Options;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 using PharmacyProjectGRA.Infrastructure.Repositories;
 using PharmacyProjectGRA.Infrastructure.Services;
@@ -29,6 +34,7 @@ public static class DependencyInjectionExtensions
             ?? throw new InvalidOperationException("DefaultConnection is not configured.");
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.Configure<GooglePlacesOptions>(configuration.GetSection(GooglePlacesOptions.SectionName));
         var jwtOptions = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
             ?? throw new InvalidOperationException("Jwt configuration is missing.");
 
@@ -94,6 +100,11 @@ public static class DependencyInjectionExtensions
         services.AddEndpointsApiExplorer();
         services.AddFluentValidationAutoValidation();
         services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
+        services.AddHttpClient<IGooglePlacesService, GooglePlacesService>(client =>
+        {
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
 
         services.AddSwaggerGen(options =>
         {
@@ -127,9 +138,13 @@ public static class DependencyInjectionExtensions
         });
 
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IAdminManagementService, AdminManagementService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
+        services.AddScoped<IPharmacyLocationCacheService, PharmacyLocationCacheService>();
+        services.AddScoped<IPharmacyManagementService, PharmacyManagementService>();
+        services.AddScoped<IUserFeaturesService, UserFeaturesService>();
 
         return services;
     }

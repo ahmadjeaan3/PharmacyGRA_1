@@ -30,7 +30,7 @@ public class MedicinesController(IMedicineService medicineService) : ControllerB
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin,Pharmacy")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(MedicineDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateMedicineRequest request, CancellationToken cancellationToken)
     {

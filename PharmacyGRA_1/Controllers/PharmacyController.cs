@@ -1,0 +1,90 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
+using PharmacyProjectGRA.Application.DTOs.Pharmacies;
+
+namespace PharmacyProjectGRA.Api.Controllers;
+
+[ApiController]
+[Route("api/pharmacy")]
+[Authorize(Roles = "Pharmacy")]
+public class PharmacyController(IPharmacyManagementService pharmacyManagementService) : ControllerBase
+{
+    [HttpGet("me")]
+    public async Task<IActionResult> GetMyPharmacy(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyPharmacyAsync(GetCurrentUserId(), cancellationToken)));
+
+    [HttpPut("me/location")]
+    public async Task<IActionResult> UpdateMyLocation([FromBody] UpdatePharmacyLocationRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMyLocationAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpPost("me/location/link")]
+    public async Task<IActionResult> LinkMyLocation([FromBody] LinkPharmacyLocationRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.LinkMyLocationAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/open-status")]
+    public async Task<IActionResult> GetMyOpenStatus(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyOpenStatusAsync(GetCurrentUserId(), cancellationToken)));
+
+    [HttpGet("me/working-hours")]
+    public async Task<IActionResult> GetMyWorkingHours(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyWorkingHoursAsync(GetCurrentUserId(), cancellationToken)));
+
+    [HttpPut("me/working-hours")]
+    public async Task<IActionResult> ReplaceMyWorkingHours([FromBody] UpdatePharmacyWorkingHoursRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.ReplaceMyWorkingHoursAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/medicines")]
+    public async Task<IActionResult> GetMyMedicines([FromQuery] PharmacyInventoryQueryRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyAvailableMedicinesAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpPost("me/medicines")]
+    public async Task<IActionResult> AddMedicine([FromBody] UpsertPharmacyInventoryRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.AddMedicineAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpPut("me/medicines/{inventoryItemId:guid}")]
+    public async Task<IActionResult> UpdateMedicine(Guid inventoryItemId, [FromBody] UpdatePharmacyInventoryItemRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMedicineAsync(GetCurrentUserId(), inventoryItemId, request, cancellationToken)));
+
+    [HttpDelete("me/medicines/{inventoryItemId:guid}")]
+    public async Task<IActionResult> RemoveMedicine(Guid inventoryItemId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            await pharmacyManagementService.RemoveMedicineAsync(GetCurrentUserId(), inventoryItemId, cancellationToken);
+            return NoContent();
+        });
+
+    [HttpGet("catalog/medicines")]
+    public async Task<IActionResult> SearchCatalog([FromQuery] MedicineQueryRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.SearchCatalogMedicinesAsync(request, cancellationToken)));
+
+    private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new { error = ex.Message });
+        }
+    }
+
+    private Guid GetCurrentUserId()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(userId, out var parsedUserId)
+            ? parsedUserId
+            : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
+    }
+}

@@ -7,6 +7,9 @@ public class AppUser : IdentityUser<Guid>
     public string FullName { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public double? CurrentLatitude { get; set; }
+    public double? CurrentLongitude { get; set; }
+    public DateTime? LastLocationUpdatedAtUtc { get; set; }
 
     public PharmacyProfile? PharmacyProfile { get; set; }
     public ICollection<SearchHistory> SearchHistories { get; set; } = [];

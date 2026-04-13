@@ -15,15 +15,27 @@
     <Compile Remove="Application\**\*.cs" />
     <Compile Remove="Domain\**\*.cs" />
     <Compile Remove="Infrastructure\**\*.cs" />
+    <Compile Remove="artifacts\**\*.cs" />
+    <Compile Remove="bin\**\*.cs" />
+    <Compile Remove="obj\**\*.cs" />
     <Content Remove="Application\**\*" />
     <Content Remove="Domain\**\*" />
     <Content Remove="Infrastructure\**\*" />
+    <Content Remove="artifacts\**\*" />
+    <Content Remove="bin\**\*" />
+    <Content Remove="obj\**\*" />
     <EmbeddedResource Remove="Application\**\*" />
     <EmbeddedResource Remove="Domain\**\*" />
     <EmbeddedResource Remove="Infrastructure\**\*" />
+    <EmbeddedResource Remove="artifacts\**\*" />
+    <EmbeddedResource Remove="bin\**\*" />
+    <EmbeddedResource Remove="obj\**\*" />
     <None Remove="Application\**\*" />
     <None Remove="Domain\**\*" />
     <None Remove="Infrastructure\**\*" />
+    <None Remove="artifacts\**\*" />
+    <None Remove="bin\**\*" />
+    <None Remove="obj\**\*" />
   </ItemGroup>
 
   <ItemGroup>

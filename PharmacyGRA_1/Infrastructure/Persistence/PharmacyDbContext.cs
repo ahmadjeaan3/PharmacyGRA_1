@@ -18,6 +18,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<PharmacyLocationCache> PharmacyLocationCaches => Set<PharmacyLocationCache>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -26,6 +27,8 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         builder.Entity<AppUser>(entity =>
         {
             entity.Property(x => x.FullName).HasMaxLength(150);
+            entity.Property(x => x.CurrentLatitude).HasColumnType("float");
+            entity.Property(x => x.CurrentLongitude).HasColumnType("float");
             entity.HasOne(x => x.PharmacyProfile)
                 .WithOne(x => x.AppUser)
                 .HasForeignKey<PharmacyProfile>(x => x.AppUserId)
@@ -39,9 +42,15 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.PharmacyName).HasMaxLength(200);
             entity.Property(x => x.LicenseNumber).HasMaxLength(100);
             entity.Property(x => x.City).HasMaxLength(100);
+            entity.Property(x => x.Area).HasMaxLength(100);
             entity.Property(x => x.Address).HasMaxLength(300);
             entity.Property(x => x.Description);
+            entity.Property(x => x.Latitude).HasColumnType("float");
+            entity.Property(x => x.Longitude).HasColumnType("float");
+            entity.Property(x => x.ExternalPlaceId).HasMaxLength(150);
+            entity.Property(x => x.TimeZoneId).HasMaxLength(100);
             entity.Property(x => x.IsApproved).HasColumnName("IsApproved");
+            entity.HasIndex(x => x.ExternalPlaceId);
         });
 
         builder.Entity<Medicine>(entity =>
@@ -83,6 +92,8 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .WithMany(x => x.WorkingHours)
                 .HasForeignKey(x => x.PharmacyProfileId)
                 .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.PharmacyProfileId, x.DayOfWeek, x.OpenTime })
+                .HasDatabaseName("IX_WorkingHours_PharmacyProfileId_DayOfWeek_OpenTime");
         });
 
         builder.Entity<Rating>(entity =>
@@ -101,7 +112,10 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
 
         builder.Entity<SearchHistory>(entity =>
         {
+            entity.Property(x => x.SearchType).HasMaxLength(50);
             entity.Property(x => x.Query).HasMaxLength(500);
+            entity.Property(x => x.Latitude).HasColumnType("float");
+            entity.Property(x => x.Longitude).HasColumnType("float");
             entity.HasOne(x => x.User)
                 .WithMany(x => x.SearchHistories)
                 .HasForeignKey(x => x.UserId)
@@ -141,6 +155,18 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .WithMany(x => x.Messages)
                 .HasForeignKey(x => x.ChatSessionId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PharmacyLocationCache>(entity =>
+        {
+            entity.ToTable("PharmacyLocationCaches");
+            entity.Property(x => x.PlaceId).HasMaxLength(150);
+            entity.Property(x => x.Name).HasMaxLength(300);
+            entity.Property(x => x.Address).HasMaxLength(500);
+            entity.Property(x => x.PhotoUrl).HasMaxLength(2000);
+            entity.Property(x => x.GoogleMapsUrl).HasMaxLength(2000);
+            entity.Property(x => x.TypesJson).HasMaxLength(4000);
+            entity.HasIndex(x => x.PlaceId).IsUnique();
         });
     }
 }

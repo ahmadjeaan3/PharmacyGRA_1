@@ -15,6 +15,37 @@ public class AuthService(
     PharmacyDbContext context,
     IJwtTokenGenerator jwtTokenGenerator) : IAuthService
 {
+    public async Task<AuthResponse> BootstrapAdminAsync(BootstrapAdminRequest request, CancellationToken cancellationToken = default)
+    {
+        var admins = await userManager.GetUsersInRoleAsync(ApplicationRoles.Admin);
+        if (admins.Count > 0)
+        {
+            throw new InvalidOperationException("An admin account already exists. Bootstrap can only be used once.");
+        }
+
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            FullName = request.FullName,
+            Email = request.Email.Trim(),
+            UserName = request.Email.Trim(),
+            PhoneNumber = request.PhoneNumber,
+            EmailConfirmed = true,
+            PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(request.PhoneNumber),
+            IsActive = true
+        };
+
+        var result = await userManager.CreateAsync(user, request.Password);
+        if (!result.Succeeded)
+        {
+            throw CreateValidationException(result);
+        }
+
+        await userManager.AddToRoleAsync(user, ApplicationRoles.Admin);
+        var roles = (await userManager.GetRolesAsync(user)).ToList();
+        return await jwtTokenGenerator.GenerateAsync(user, roles, null, cancellationToken);
+    }
+
     public async Task<AuthResponse> RegisterUserAsync(RegisterUserRequest request, CancellationToken cancellationToken = default)
     {
         var user = new AppUser
@@ -68,9 +99,12 @@ public class AuthService(
             City = request.City,
             Area = request.Area,
             Address = request.Address,
-            PhoneNumber = request.PhoneNumber,
             Description = request.Description,
-            IsApproved = false
+            IsApproved = false,
+            Latitude = request.Latitude,
+            Longitude = request.Longitude,
+            LocationSyncedAtUtc = request.Latitude.HasValue && request.Longitude.HasValue ? DateTime.UtcNow : null,
+            TimeZoneId = "Syria Standard Time"
         };
 
         await context.PharmacyProfiles.AddAsync(pharmacyProfile, cancellationToken);
