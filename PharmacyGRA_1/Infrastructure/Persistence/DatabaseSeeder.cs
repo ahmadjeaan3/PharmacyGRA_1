@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using PharmacyProjectGRA.Domain.Constants;
+using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Infrastructure.Options;
 
 namespace PharmacyProjectGRA.Infrastructure.Persistence;
 
@@ -12,6 +15,8 @@ public static class DatabaseSeeder
         using var scope = serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<PharmacyDbContext>();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var adminAccountOptions = scope.ServiceProvider.GetRequiredService<IOptions<AdminAccountOptions>>().Value;
 
         await context.Database.MigrateAsync(cancellationToken);
         await EnsurePharmacyLocationCacheTableAsync(context, cancellationToken);
@@ -22,6 +27,102 @@ public static class DatabaseSeeder
             if (!await roleManager.RoleExistsAsync(role))
             {
                 await roleManager.CreateAsync(new IdentityRole<Guid>(role));
+            }
+        }
+
+        await EnsureAdminAccountAsync(userManager, adminAccountOptions);
+    }
+
+    private static async Task EnsureAdminAccountAsync(UserManager<AppUser> userManager, AdminAccountOptions options)
+    {
+        if (!options.Enabled)
+        {
+            return;
+        }
+
+        var email = options.Email.Trim();
+        var fullName = options.FullName.Trim();
+        var phoneNumber = options.PhoneNumber.Trim();
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(options.Password) || string.IsNullOrWhiteSpace(fullName))
+        {
+            throw new InvalidOperationException("AdminAccount configuration is incomplete.");
+        }
+
+        var user = await userManager.Users.FirstOrDefaultAsync(x => x.Email == email);
+        var isNewUser = false;
+
+        if (user is null)
+        {
+            user = new AppUser
+            {
+                Id = Guid.NewGuid(),
+                FullName = fullName,
+                Email = email,
+                UserName = email,
+                PhoneNumber = phoneNumber,
+                EmailConfirmed = true,
+                PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(phoneNumber),
+                IsActive = true
+            };
+
+            var createResult = await userManager.CreateAsync(user, options.Password);
+            if (!createResult.Succeeded)
+            {
+                throw new InvalidOperationException(string.Join(", ", createResult.Errors.Select(x => x.Description)));
+            }
+
+            isNewUser = true;
+        }
+
+        var changed = false;
+
+        if (!string.Equals(user.FullName, fullName, StringComparison.Ordinal))
+        {
+            user.FullName = fullName;
+            changed = true;
+        }
+
+        if (!string.Equals(user.UserName, email, StringComparison.OrdinalIgnoreCase))
+        {
+            user.UserName = email;
+            changed = true;
+        }
+
+        if (!string.Equals(user.PhoneNumber, phoneNumber, StringComparison.Ordinal))
+        {
+            user.PhoneNumber = phoneNumber;
+            user.PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(phoneNumber);
+            changed = true;
+        }
+
+        if (!user.EmailConfirmed)
+        {
+            user.EmailConfirmed = true;
+            changed = true;
+        }
+
+        if (!user.IsActive)
+        {
+            user.IsActive = true;
+            changed = true;
+        }
+
+        if (changed && !isNewUser)
+        {
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                throw new InvalidOperationException(string.Join(", ", updateResult.Errors.Select(x => x.Description)));
+            }
+        }
+
+        if (!await userManager.IsInRoleAsync(user, ApplicationRoles.Admin))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Admin);
+            if (!roleResult.Succeeded)
+            {
+                throw new InvalidOperationException(string.Join(", ", roleResult.Errors.Select(x => x.Description)));
             }
         }
     }
