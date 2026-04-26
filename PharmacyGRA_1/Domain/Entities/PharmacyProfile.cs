@@ -17,9 +17,15 @@ public class PharmacyProfile : BaseEntity
     public string? ExternalPlaceId { get; set; }
     public DateTime? LocationSyncedAtUtc { get; set; }
     public string TimeZoneId { get; set; } = "Syria Standard Time";
+    public string LocationSource { get; set; } = "Unknown";
+    public bool IsLocationVerified { get; set; }
+    public double? LocationAccuracyMeters { get; set; }
+    public DateTime? LocationVerifiedAtUtc { get; set; }
+    public bool HasDeliveryService { get; set; }
 
     public AppUser AppUser { get; set; } = null!;
     public ICollection<InventoryItem> InventoryItems { get; set; } = [];
     public ICollection<WorkingHour> WorkingHours { get; set; } = [];
     public ICollection<Rating> Ratings { get; set; } = [];
+    public ICollection<MedicineRequest> MedicineRequests { get; set; } = [];
 }

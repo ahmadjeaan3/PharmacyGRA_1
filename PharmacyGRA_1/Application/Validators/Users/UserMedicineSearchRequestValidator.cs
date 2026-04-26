@@ -1,4 +1,4 @@
-using FluentValidation;
+﻿using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Users;
 
 namespace PharmacyProjectGRA.Application.Validators.Users;
@@ -16,5 +16,8 @@ public class UserMedicineSearchRequestValidator : AbstractValidator<UserMedicine
         RuleFor(x => x.Longitude)
             .InclusiveBetween(-180, 180)
             .When(x => x.Longitude.HasValue);
+        RuleFor(x => x)
+            .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and longitude must be provided together.");
     }
 }

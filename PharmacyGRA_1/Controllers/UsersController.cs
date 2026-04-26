@@ -3,9 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.DTOs.Users;
-
 namespace PharmacyProjectGRA.Api.Controllers;
-
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -19,7 +17,38 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var profile = await userFeaturesService.GetProfileAsync(GetCurrentUserId(), cancellationToken);
             return Ok(profile);
         });
-
+    [HttpGet("me/medical-profile")]
+    [ProducesResponseType(typeof(UserMedicalProfileDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMedicalProfile(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var profile = await userFeaturesService.GetMedicalProfileAsync(GetCurrentUserId(), cancellationToken);
+            return Ok(profile);
+        });
+    [HttpPut("me/medical-profile")]
+    [ProducesResponseType(typeof(UserMedicalProfileDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateMedicalProfile([FromBody] UpdateUserMedicalProfileRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var profile = await userFeaturesService.UpsertMedicalProfileAsync(GetCurrentUserId(), request, cancellationToken);
+            return Ok(profile);
+        });
+    [HttpGet("me/health-card")]
+    [ProducesResponseType(typeof(UserHealthCardDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetHealthCard(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var card = await userFeaturesService.GetHealthCardAsync(GetCurrentUserId(), cancellationToken);
+            return Ok(card);
+        });
+    [HttpGet("me/dashboard")]
+    [ProducesResponseType(typeof(UserDashboardDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDashboard([FromQuery] UserNearbyPharmaciesRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var dashboard = await userFeaturesService.GetDashboardAsync(GetCurrentUserId(), request, cancellationToken);
+            return Ok(dashboard);
+        });
     [HttpPut("me/location")]
     [ProducesResponseType(typeof(UserProfileDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateLocation([FromBody] UserLocationUpdateRequest request, CancellationToken cancellationToken) =>
@@ -28,7 +57,14 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var profile = await userFeaturesService.UpdateLocationAsync(GetCurrentUserId(), request, cancellationToken);
             return Ok(profile);
         });
-
+    [HttpGet("me/location-context")]
+    [ProducesResponseType(typeof(UserLocationContextDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLocationContext([FromQuery] UserNearbyPharmaciesRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var result = await userFeaturesService.GetLocationContextAsync(GetCurrentUserId(), request, cancellationToken);
+            return Ok(result);
+        });
     [HttpPost("me/search-medicines")]
     [ProducesResponseType(typeof(IReadOnlyList<NearbyMedicineResultDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> SearchMedicines([FromBody] UserMedicineSearchRequest request, CancellationToken cancellationToken) =>
@@ -37,7 +73,6 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var results = await userFeaturesService.SearchMedicinesAsync(GetCurrentUserId(), request, cancellationToken);
             return Ok(results);
         });
-
     [HttpGet("me/nearest-pharmacies")]
     [ProducesResponseType(typeof(IReadOnlyList<UserPharmacySummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNearestPharmacies([FromQuery] UserNearbyPharmaciesRequest request, CancellationToken cancellationToken) =>
@@ -46,7 +81,6 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var results = await userFeaturesService.GetNearestPharmaciesAsync(GetCurrentUserId(), request, cancellationToken);
             return Ok(results);
         });
-
     [HttpGet("me/pharmacies/{pharmacyId:guid}")]
     [ProducesResponseType(typeof(UserPharmacyDetailsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -63,10 +97,40 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
                 latitude,
                 longitude,
                 cancellationToken);
-
             return details is null ? NotFound() : Ok(details);
         });
-
+    [HttpPost("me/pharmacies/{pharmacyId:guid}/medicine-requests")]
+    [ProducesResponseType(typeof(UserMedicineRequestResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CreateMedicineRequest(Guid pharmacyId, [FromBody] CreateMedicineRequestToPharmacyRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var result = await userFeaturesService.CreateMedicineRequestAsync(GetCurrentUserId(), pharmacyId, request, cancellationToken);
+            return Ok(result);
+        });
+    [HttpGet("me/medicine-requests")]
+    [ProducesResponseType(typeof(IReadOnlyList<UserMedicineRequestSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyMedicineRequests([FromQuery] UserMedicineRequestQueryRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var results = await userFeaturesService.GetMyMedicineRequestsAsync(GetCurrentUserId(), request, cancellationToken);
+            return Ok(results);
+        });
+    [HttpGet("me/medicine-requests/{requestId:guid}")]
+    [ProducesResponseType(typeof(UserMedicineRequestDetailsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyMedicineRequest(Guid requestId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var result = await userFeaturesService.GetMyMedicineRequestByIdAsync(GetCurrentUserId(), requestId, cancellationToken);
+            return Ok(result);
+        });
+    [HttpPost("me/medicine-requests/{requestId:guid}/cancel")]
+    [ProducesResponseType(typeof(UserMedicineRequestDetailsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CancelMedicineRequest(Guid requestId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var result = await userFeaturesService.CancelMedicineRequestAsync(GetCurrentUserId(), requestId, cancellationToken);
+            return Ok(result);
+        });
     [HttpPost("me/pharmacies/{pharmacyId:guid}/rating")]
     [ProducesResponseType(typeof(PharmacyRatingResultDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> RatePharmacy(Guid pharmacyId, [FromBody] RatePharmacyRequest request, CancellationToken cancellationToken) =>
@@ -75,7 +139,6 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var result = await userFeaturesService.RatePharmacyAsync(GetCurrentUserId(), pharmacyId, request, cancellationToken);
             return Ok(result);
         });
-
     [HttpGet("me/search-history")]
     [ProducesResponseType(typeof(IReadOnlyList<UserSearchHistoryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSearchHistory([FromQuery] int take = 20, CancellationToken cancellationToken = default) =>
@@ -84,7 +147,6 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             var history = await userFeaturesService.GetSearchHistoryAsync(GetCurrentUserId(), take, cancellationToken);
             return Ok(history);
         });
-
     private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)
     {
         try
@@ -104,7 +166,6 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             return Unauthorized(new { error = ex.Message });
         }
     }
-
     private Guid GetCurrentUserId()
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);

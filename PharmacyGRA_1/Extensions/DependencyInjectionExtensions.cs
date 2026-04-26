@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -10,8 +10,11 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
+using PharmacyProjectGRA.Application.Abstractions.Donations;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
+using PharmacyProjectGRA.Application.Abstractions.Notifications;
+using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
@@ -97,6 +100,7 @@ public static class DependencyInjectionExtensions
         {
             options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
             options.AddPolicy("PharmacyOrAdmin", policy => policy.RequireRole("Admin", "Pharmacy"));
+            options.AddPolicy("OrganizationOrAdmin", policy => policy.RequireRole("Admin", "Organization"));
         });
 
         services.AddCors(options =>
@@ -153,8 +157,11 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddScoped<IAdminManagementService, AdminManagementService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IDonationNetworkService, DonationNetworkService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IOrganizationManagementService, OrganizationManagementService>();
         services.AddScoped<IPharmacyLocationCacheService, PharmacyLocationCacheService>();
         services.AddScoped<IPharmacyManagementService, PharmacyManagementService>();
         services.AddScoped<IUserFeaturesService, UserFeaturesService>();

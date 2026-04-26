@@ -24,5 +24,14 @@ public class RegisterPharmacyRequestValidator : AbstractValidator<RegisterPharma
         RuleFor(x => x.Area).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Address).NotEmpty().MaximumLength(300);
         RuleFor(x => x.Description).MaximumLength(2000);
+        RuleFor(x => x.Latitude)
+            .InclusiveBetween(-90, 90)
+            .When(x => x.Latitude.HasValue);
+        RuleFor(x => x.Longitude)
+            .InclusiveBetween(-180, 180)
+            .When(x => x.Longitude.HasValue);
+        RuleFor(x => x)
+            .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and longitude must be provided together.");
     }
 }

@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
 using PharmacyProjectGRA.Application.DTOs.Auth;
@@ -36,7 +36,7 @@ public class AuthService(
 
         await userManager.AddToRoleAsync(user, ApplicationRoles.User);
         var roles = (await userManager.GetRolesAsync(user)).ToList();
-        return await jwtTokenGenerator.GenerateAsync(user, roles, null, cancellationToken);
+        return await jwtTokenGenerator.GenerateAsync(user, roles, null, null, cancellationToken);
     }
 
     public async Task<AuthResponse> RegisterPharmacyAsync(RegisterPharmacyRequest request, CancellationToken cancellationToken = default)
@@ -49,7 +49,7 @@ public class AuthService(
             UserName = request.Email.Trim(),
             PhoneNumber = request.PhoneNumber,
             EmailConfirmed = true,
-            PhoneNumberConfirmed = true
+            PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(request.PhoneNumber)
         };
 
         var result = await userManager.CreateAsync(user, request.Password);
@@ -70,9 +70,16 @@ public class AuthService(
             Address = request.Address,
             Description = request.Description,
             IsApproved = false,
+            HasDeliveryService = request.HasDeliveryService,
             Latitude = request.Latitude,
             Longitude = request.Longitude,
             LocationSyncedAtUtc = request.Latitude.HasValue && request.Longitude.HasValue ? DateTime.UtcNow : null,
+            LocationSource = request.Latitude.HasValue && request.Longitude.HasValue
+                ? PharmacyLocationSources.Registration
+                : PharmacyLocationSources.Unknown,
+            LocationAccuracyMeters = null,
+            IsLocationVerified = false,
+            LocationVerifiedAtUtc = null,
             TimeZoneId = "Syria Standard Time"
         };
 
@@ -80,13 +87,54 @@ public class AuthService(
         await context.SaveChangesAsync(cancellationToken);
 
         var roles = (await userManager.GetRolesAsync(user)).ToList();
-        return await jwtTokenGenerator.GenerateAsync(user, roles, pharmacyProfile.Id, cancellationToken);
+        return await jwtTokenGenerator.GenerateAsync(user, roles, pharmacyProfile.Id, null, cancellationToken);
+    }
+
+    public async Task<AuthResponse> RegisterOrganizationAsync(RegisterOrganizationRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            FullName = request.FullName,
+            Email = request.Email.Trim(),
+            UserName = request.Email.Trim(),
+            PhoneNumber = request.PhoneNumber.Trim(),
+            EmailConfirmed = true,
+            PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(request.PhoneNumber)
+        };
+
+        var result = await userManager.CreateAsync(user, request.Password);
+        if (!result.Succeeded)
+        {
+            throw CreateValidationException(result);
+        }
+
+        await userManager.AddToRoleAsync(user, ApplicationRoles.Organization);
+
+        var organizationProfile = new OrganizationProfile
+        {
+            AppUserId = user.Id,
+            OrganizationName = request.OrganizationName.Trim(),
+            RegistrationNumber = request.RegistrationNumber.Trim(),
+            City = request.City.Trim(),
+            Area = request.Area.Trim(),
+            Address = request.Address.Trim(),
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            IsApproved = false
+        };
+
+        await context.OrganizationProfiles.AddAsync(organizationProfile, cancellationToken);
+        await context.SaveChangesAsync(cancellationToken);
+
+        var roles = (await userManager.GetRolesAsync(user)).ToList();
+        return await jwtTokenGenerator.GenerateAsync(user, roles, null, organizationProfile.Id, cancellationToken);
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var user = await userManager.Users
             .Include(x => x.PharmacyProfile)
+            .Include(x => x.OrganizationProfile)
             .FirstOrDefaultAsync(x => x.Email == request.Email.Trim(), cancellationToken)
             ?? throw new UnauthorizedAccessException("Invalid email or password.");
 
@@ -97,7 +145,12 @@ public class AuthService(
         }
 
         var roles = (await userManager.GetRolesAsync(user)).ToList();
-        return await jwtTokenGenerator.GenerateAsync(user, roles, user.PharmacyProfile?.Id, cancellationToken);
+        return await jwtTokenGenerator.GenerateAsync(
+            user,
+            roles,
+            user.PharmacyProfile?.Id,
+            user.OrganizationProfile?.Id,
+            cancellationToken);
     }
 
     private static InvalidOperationException CreateValidationException(IdentityResult result)

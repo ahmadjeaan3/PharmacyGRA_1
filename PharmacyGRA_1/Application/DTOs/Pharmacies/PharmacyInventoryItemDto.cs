@@ -13,5 +13,9 @@ public class PharmacyInventoryItemDto
     public int Quantity { get; set; }
     public bool IsAvailable { get; set; }
     public DateTime? ExpiryDateUtc { get; set; }
+    public int LowStockThreshold { get; set; }
+    public DateTime? LastRestockedAtUtc { get; set; }
+    public string StockStatus { get; set; } = string.Empty;
+    public int? DaysUntilExpiry { get; set; }
     public bool RequiresPrescription { get; set; }
 }

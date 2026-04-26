@@ -7,4 +7,5 @@ public class UpsertPharmacyInventoryRequest
     public decimal UnitPrice { get; set; }
     public bool IsAvailable { get; set; } = true;
     public DateTime? ExpiryDateUtc { get; set; }
+    public int LowStockThreshold { get; set; } = 5;
 }

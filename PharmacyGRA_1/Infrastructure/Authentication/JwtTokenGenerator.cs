@@ -1,4 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Options;
@@ -12,7 +12,12 @@ public class JwtTokenGenerator(IOptions<JwtOptions> options) : IJwtTokenGenerato
 {
     private readonly JwtOptions _jwtOptions = options.Value;
 
-    public Task<AuthResponse> GenerateAsync(AppUser user, IReadOnlyList<string> roles, Guid? pharmacyProfileId, CancellationToken cancellationToken = default)
+    public Task<AuthResponse> GenerateAsync(
+        AppUser user,
+        IReadOnlyList<string> roles,
+        Guid? pharmacyProfileId,
+        Guid? organizationProfileId,
+        CancellationToken cancellationToken = default)
     {
         var expiresAtUtc = DateTime.UtcNow.AddMinutes(_jwtOptions.ExpiryInMinutes);
 
@@ -30,6 +35,11 @@ public class JwtTokenGenerator(IOptions<JwtOptions> options) : IJwtTokenGenerato
         if (pharmacyProfileId.HasValue)
         {
             claims.Add(new Claim("pharmacyProfileId", pharmacyProfileId.Value.ToString()));
+        }
+
+        if (organizationProfileId.HasValue)
+        {
+            claims.Add(new Claim("organizationProfileId", organizationProfileId.Value.ToString()));
         }
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.SecretKey));
@@ -51,7 +61,8 @@ public class JwtTokenGenerator(IOptions<JwtOptions> options) : IJwtTokenGenerato
                 Email = user.Email ?? string.Empty,
                 FullName = user.FullName,
                 Roles = roles,
-                PharmacyProfileId = pharmacyProfileId
+                PharmacyProfileId = pharmacyProfileId,
+                OrganizationProfileId = organizationProfileId
             }
         });
     }

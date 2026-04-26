@@ -9,6 +9,9 @@ public class UpdatePharmacyLocationRequestValidator : AbstractValidator<UpdatePh
     {
         RuleFor(x => x.Latitude).InclusiveBetween(-90, 90);
         RuleFor(x => x.Longitude).InclusiveBetween(-180, 180);
+        RuleFor(x => x.AccuracyMeters)
+            .InclusiveBetween(1, 10000)
+            .When(x => x.AccuracyMeters.HasValue);
         RuleFor(x => x.City).MaximumLength(100);
         RuleFor(x => x.Area).MaximumLength(100);
         RuleFor(x => x.Address).MaximumLength(300);

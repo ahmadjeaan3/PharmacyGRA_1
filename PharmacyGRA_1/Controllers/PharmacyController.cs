@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
@@ -12,13 +12,25 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [Authorize(Roles = "Pharmacy")]
 public class PharmacyController(IPharmacyManagementService pharmacyManagementService) : ControllerBase
 {
+    [HttpGet("me/dashboard")]
+    public async Task<IActionResult> GetMyDashboard(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyPharmacyAsync(GetCurrentUserId(), cancellationToken)));
+
     [HttpGet("me")]
     public async Task<IActionResult> GetMyPharmacy(CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyPharmacyAsync(GetCurrentUserId(), cancellationToken)));
 
+    [HttpPut("me/profile")]
+    public async Task<IActionResult> UpdateMyProfile([FromBody] UpdatePharmacyProfileRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMyProfileAsync(GetCurrentUserId(), request, cancellationToken)));
+
     [HttpPut("me/location")]
     public async Task<IActionResult> UpdateMyLocation([FromBody] UpdatePharmacyLocationRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMyLocationAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/location/candidates")]
+    public async Task<IActionResult> GetLocationCandidates([FromQuery] PharmacyLocationCandidatesRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetLocationCandidatesAsync(GetCurrentUserId(), request, cancellationToken)));
 
     [HttpPost("me/location/link")]
     public async Task<IActionResult> LinkMyLocation([FromBody] LinkPharmacyLocationRequest request, CancellationToken cancellationToken) =>
@@ -56,6 +68,18 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
             return NoContent();
         });
 
+    [HttpGet("me/requests")]
+    public async Task<IActionResult> GetMyRequests([FromQuery] PharmacyRequestQueryRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyRequestsAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/requests/{requestId:guid}")]
+    public async Task<IActionResult> GetMyRequest(Guid requestId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyRequestByIdAsync(GetCurrentUserId(), requestId, cancellationToken)));
+
+    [HttpPut("me/requests/{requestId:guid}/status")]
+    public async Task<IActionResult> UpdateRequestStatus(Guid requestId, [FromBody] UpdatePharmacyRequestStatusRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateRequestStatusAsync(GetCurrentUserId(), requestId, request, cancellationToken)));
+
     [HttpGet("catalog/medicines")]
     public async Task<IActionResult> SearchCatalog([FromQuery] MedicineQueryRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.SearchCatalogMedicinesAsync(request, cancellationToken)));
@@ -88,3 +112,4 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
             : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
     }
 }
+

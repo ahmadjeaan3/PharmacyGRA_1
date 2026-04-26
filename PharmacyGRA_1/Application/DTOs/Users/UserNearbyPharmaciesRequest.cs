@@ -1,4 +1,4 @@
-namespace PharmacyProjectGRA.Application.DTOs.Users;
+﻿namespace PharmacyProjectGRA.Application.DTOs.Users;
 
 public class UserNearbyPharmaciesRequest
 {
@@ -6,4 +6,6 @@ public class UserNearbyPharmaciesRequest
     public double? Longitude { get; set; }
     public int RadiusInMeters { get; set; } = 5000;
     public int Take { get; set; } = 3;
+    public bool IncludeExternalFallback { get; set; } = true;
+    public int ExternalTake { get; set; } = 3;
 }

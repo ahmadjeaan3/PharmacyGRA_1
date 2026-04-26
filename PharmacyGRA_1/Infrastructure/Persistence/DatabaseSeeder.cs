@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -167,6 +167,12 @@ public static class DatabaseSeeder
                 IF COL_LENGTH('dbo.AspNetUsers', 'CurrentLongitude') IS NULL
                     ALTER TABLE [dbo].[AspNetUsers] ADD [CurrentLongitude] FLOAT NULL;
 
+                IF COL_LENGTH('dbo.AspNetUsers', 'CurrentLocationAccuracyMeters') IS NULL
+                    ALTER TABLE [dbo].[AspNetUsers] ADD [CurrentLocationAccuracyMeters] FLOAT NULL;
+
+                IF COL_LENGTH('dbo.AspNetUsers', 'CurrentLocationSource') IS NULL
+                    ALTER TABLE [dbo].[AspNetUsers] ADD [CurrentLocationSource] NVARCHAR(50) NOT NULL CONSTRAINT [DF_AspNetUsers_CurrentLocationSource] DEFAULT('Unknown');
+
                 IF COL_LENGTH('dbo.AspNetUsers', 'LastLocationUpdatedAtUtc') IS NULL
                     ALTER TABLE [dbo].[AspNetUsers] ADD [LastLocationUpdatedAtUtc] DATETIME2 NULL;
             END
@@ -190,6 +196,21 @@ public static class DatabaseSeeder
 
                 IF COL_LENGTH('dbo.Pharmacies', 'TimeZoneId') IS NULL
                     ALTER TABLE [dbo].[Pharmacies] ADD [TimeZoneId] NVARCHAR(100) NULL;
+
+                IF COL_LENGTH('dbo.Pharmacies', 'LocationSource') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [LocationSource] NVARCHAR(50) NOT NULL CONSTRAINT [DF_Pharmacies_LocationSource] DEFAULT('Unknown');
+
+                IF COL_LENGTH('dbo.Pharmacies', 'IsLocationVerified') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [IsLocationVerified] BIT NOT NULL CONSTRAINT [DF_Pharmacies_IsLocationVerified] DEFAULT(0);
+
+                IF COL_LENGTH('dbo.Pharmacies', 'LocationAccuracyMeters') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [LocationAccuracyMeters] FLOAT NULL;
+
+                IF COL_LENGTH('dbo.Pharmacies', 'LocationVerifiedAtUtc') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [LocationVerifiedAtUtc] DATETIME2 NULL;
+
+                IF COL_LENGTH('dbo.Pharmacies', 'HasDeliveryService') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [HasDeliveryService] BIT NOT NULL CONSTRAINT [DF_Pharmacies_HasDeliveryService] DEFAULT(0);
             END
 
             IF OBJECT_ID(N'[dbo].[SearchHistories]', N'U') IS NOT NULL
@@ -209,15 +230,80 @@ public static class DatabaseSeeder
                 IF COL_LENGTH('dbo.SearchHistories', 'ResultCount') IS NULL
                     ALTER TABLE [dbo].[SearchHistories] ADD [ResultCount] INT NOT NULL CONSTRAINT [DF_SearchHistories_ResultCount] DEFAULT(0);
             END
+
+            IF OBJECT_ID(N'[dbo].[InventoryItems]', N'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH('dbo.InventoryItems', 'LowStockThreshold') IS NULL
+                    ALTER TABLE [dbo].[InventoryItems] ADD [LowStockThreshold] INT NOT NULL CONSTRAINT [DF_InventoryItems_LowStockThreshold] DEFAULT(5);
+
+                IF COL_LENGTH('dbo.InventoryItems', 'LastRestockedAtUtc') IS NULL
+                    ALTER TABLE [dbo].[InventoryItems] ADD [LastRestockedAtUtc] DATETIME2 NULL;
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NULL
+            BEGIN
+                CREATE TABLE [dbo].[MedicineRequests]
+                (
+                    [Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+                    [CreatedAtUtc] DATETIME2 NOT NULL,
+                    [PharmacyProfileId] UNIQUEIDENTIFIER NOT NULL,
+                    [UserId] UNIQUEIDENTIFIER NOT NULL,
+                    [MedicineId] UNIQUEIDENTIFIER NOT NULL,
+                    [RequestedQuantity] INT NOT NULL,
+                    [Note] NVARCHAR(1000) NULL,
+                    [Status] NVARCHAR(50) NOT NULL,
+                    [PharmacyResponseNote] NVARCHAR(1000) NULL,
+                    [StatusUpdatedAtUtc] DATETIME2 NULL,
+                    [RespondedAtUtc] DATETIME2 NULL,
+                    [FulfilledAtUtc] DATETIME2 NULL,
+                    CONSTRAINT [FK_MedicineRequests_Pharmacies_PharmacyProfileId] FOREIGN KEY ([PharmacyProfileId]) REFERENCES [dbo].[Pharmacies]([Id]) ON DELETE CASCADE,
+                    CONSTRAINT [FK_MedicineRequests_AspNetUsers_UserId] FOREIGN KEY ([UserId]) REFERENCES [dbo].[AspNetUsers]([Id]),
+                    CONSTRAINT [FK_MedicineRequests_Medicines_MedicineId] FOREIGN KEY ([MedicineId]) REFERENCES [dbo].[Medicines]([Id])
+                );
+                CREATE INDEX [IX_MedicineRequests_PharmacyProfileId_Status] ON [dbo].[MedicineRequests]([PharmacyProfileId], [Status]);
+                CREATE INDEX [IX_MedicineRequests_UserId_CreatedAtUtc] ON [dbo].[MedicineRequests]([UserId], [CreatedAtUtc]);
+            END
             """;
 
         const string normalizationSql = """
+            IF OBJECT_ID(N'[dbo].[AspNetUsers]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.AspNetUsers', 'CurrentLocationSource') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[AspNetUsers]
+                SET [CurrentLocationSource] = CASE
+                    WHEN [CurrentLatitude] IS NOT NULL AND [CurrentLongitude] IS NOT NULL THEN 'BrowserGps'
+                    ELSE 'Unknown'
+                END
+                WHERE [CurrentLocationSource] IS NULL OR LTRIM(RTRIM([CurrentLocationSource])) = '';
+            END
+
             IF OBJECT_ID(N'[dbo].[Pharmacies]', N'U') IS NOT NULL
                AND COL_LENGTH('dbo.Pharmacies', 'TimeZoneId') IS NOT NULL
             BEGIN
                 UPDATE [dbo].[Pharmacies]
                 SET [TimeZoneId] = 'Syria Standard Time'
                 WHERE [TimeZoneId] IS NULL OR LTRIM(RTRIM([TimeZoneId])) = '';
+            END
+
+            IF OBJECT_ID(N'[dbo].[Pharmacies]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.Pharmacies', 'LocationSource') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[Pharmacies]
+                SET [LocationSource] =
+                    CASE
+                        WHEN [Latitude] IS NOT NULL AND [Longitude] IS NOT NULL AND [ExternalPlaceId] IS NOT NULL THEN 'GooglePlace'
+                        WHEN [Latitude] IS NOT NULL AND [Longitude] IS NOT NULL THEN 'Manual'
+                        ELSE 'Unknown'
+                    END
+                WHERE [LocationSource] IS NULL OR LTRIM(RTRIM([LocationSource])) = '';
+            END
+
+            IF OBJECT_ID(N'[dbo].[Pharmacies]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.Pharmacies', 'IsLocationVerified') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[Pharmacies]
+                SET [IsLocationVerified] = CASE WHEN [ExternalPlaceId] IS NOT NULL THEN 1 ELSE 0 END
+                WHERE [IsLocationVerified] = 0 AND [ExternalPlaceId] IS NOT NULL;
             END
 
             IF NOT EXISTS (
@@ -256,3 +342,6 @@ public static class DatabaseSeeder
         await context.Database.ExecuteSqlRawAsync(normalizationSql, cancellationToken);
     }
 }
+
+
+

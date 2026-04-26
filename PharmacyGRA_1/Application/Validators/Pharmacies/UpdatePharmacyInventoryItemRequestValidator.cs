@@ -9,5 +9,6 @@ public class UpdatePharmacyInventoryItemRequestValidator : AbstractValidator<Upd
     {
         RuleFor(x => x.Quantity).GreaterThanOrEqualTo(0);
         RuleFor(x => x.UnitPrice).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.LowStockThreshold).InclusiveBetween(0, 100000);
     }
 }
