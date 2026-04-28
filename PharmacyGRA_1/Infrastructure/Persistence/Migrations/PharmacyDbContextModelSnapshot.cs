@@ -286,6 +286,9 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("LastActivityAtUtc")
                         .HasColumnType("datetime2");
 
@@ -299,7 +302,7 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "LastActivityAtUtc");
 
                     b.ToTable("ChatSessions");
                 });
@@ -600,6 +603,12 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("AcceptedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -620,10 +629,20 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<DateTime?>("ReadyForPickupAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RequestCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("RequestedQuantity")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("RespondedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SeenAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
@@ -740,6 +759,21 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("VerificationNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("VerificationSubmittedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("VerifiedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AppUserId")
@@ -747,7 +781,64 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RegistrationNumber");
 
+                    b.HasIndex("VerificationStatus");
+
                     b.ToTable("Organizations", (string)null);
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.OrganizationVerificationDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("OrganizationProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("StoredFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.HasIndex("OrganizationProfileId", "DocumentType", "IsActive");
+
+                    b.ToTable("OrganizationVerificationDocuments", (string)null);
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyLocationCache", b =>
@@ -1343,6 +1434,23 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("AppUser");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.OrganizationVerificationDocument", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.OrganizationProfile", "OrganizationProfile")
+                        .WithMany("VerificationDocuments")
+                        .HasForeignKey("OrganizationProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OrganizationProfile");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "AppUser")
@@ -1472,6 +1580,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("TargetAssistanceRequests");
 
                     b.Navigation("TargetDonationOffers");
+
+                    b.Navigation("VerificationDocuments");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", b =>

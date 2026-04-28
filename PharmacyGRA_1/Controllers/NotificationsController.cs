@@ -13,16 +13,18 @@ public class NotificationsController(INotificationService notificationService) :
 {
     [HttpGet("me")]
     [ProducesResponseType(typeof(IReadOnlyList<NotificationDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetMyNotifications([FromQuery] int take = 20, [FromQuery] bool unreadOnly = false, CancellationToken cancellationToken = default) =>
-        await ExecuteAsync(async () => Ok(await notificationService.GetMyNotificationsAsync(GetCurrentUserId(), take, unreadOnly, cancellationToken)));
+    public async Task<IActionResult> GetMyNotifications([FromQuery] int take = 20, [FromQuery] bool unreadOnly = false, [FromQuery] string? type = null, CancellationToken cancellationToken = default) =>
+        await ExecuteAsync(async () => Ok(await notificationService.GetMyNotificationsAsync(GetCurrentUserId(), take, unreadOnly, type, cancellationToken)));
+
+    [HttpGet("me/summary")]
+    [ProducesResponseType(typeof(NotificationSummaryDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMySummary(CancellationToken cancellationToken = default) =>
+        await ExecuteAsync(async () => Ok(await notificationService.GetMySummaryAsync(GetCurrentUserId(), cancellationToken)));
 
     [HttpGet("me/unread-count")]
     [ProducesResponseType(typeof(NotificationSummaryDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUnreadCount(CancellationToken cancellationToken = default) =>
-        await ExecuteAsync(async () => Ok(new NotificationSummaryDto
-        {
-            UnreadCount = await notificationService.GetUnreadCountAsync(GetCurrentUserId(), cancellationToken)
-        }));
+        await ExecuteAsync(async () => Ok(await notificationService.GetMySummaryAsync(GetCurrentUserId(), cancellationToken)));
 
     [HttpPost("{notificationId:guid}/read")]
     [ProducesResponseType(typeof(NotificationDto), StatusCodes.Status200OK)]

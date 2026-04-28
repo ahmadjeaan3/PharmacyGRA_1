@@ -15,7 +15,7 @@ public class UserLocationUpdateRequestValidator : AbstractValidator<UserLocation
             .LessThanOrEqualTo(100000)
             .When(x => x.AccuracyMeters.HasValue);
         RuleFor(x => x.Source)
-            .Must(x => string.IsNullOrWhiteSpace(x) || UserLocationSources.All.Contains(x))
+            .Must(x => string.IsNullOrWhiteSpace(x) || UserLocationSources.TryNormalize(x, out _))
             .WithMessage("Invalid user location source.");
     }
 }

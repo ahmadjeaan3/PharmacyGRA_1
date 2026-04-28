@@ -1,4 +1,4 @@
-namespace PharmacyProjectGRA.Application.DTOs.Admin;
+﻿namespace PharmacyProjectGRA.Application.DTOs.Admin;
 public class AdminOrganizationDto
 {
     public Guid OrganizationId { get; set; }
@@ -12,5 +12,7 @@ public class AdminOrganizationDto
     public string Area { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public bool IsApproved { get; set; }
+    public string VerificationStatus { get; set; } = string.Empty;
+    public int VerificationDocumentsCount { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

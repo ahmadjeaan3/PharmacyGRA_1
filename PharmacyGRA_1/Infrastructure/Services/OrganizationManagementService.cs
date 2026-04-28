@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.DTOs.Organizations;
@@ -10,8 +10,18 @@ namespace PharmacyProjectGRA.Infrastructure.Services;
 
 public class OrganizationManagementService(
     PharmacyDbContext context,
-    INotificationService notificationService) : IOrganizationManagementService
+    INotificationService notificationService,
+    IOrganizationVerificationStorageService verificationStorageService) : IOrganizationManagementService
 {
+    private const long MaxVerificationDocumentSizeBytes = 10 * 1024 * 1024;
+    private static readonly HashSet<string> AllowedVerificationExtensions =
+    [
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg"
+    ];
+
     public async Task<OrganizationDashboardDto> GetMyOrganizationAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var organization = await GetOwnedOrganizationAsync(userId, requireApproved: false, cancellationToken);
@@ -33,7 +43,23 @@ public class OrganizationManagementService(
         var recentCampaigns = organization.DonationCampaigns
             .OrderByDescending(x => x.CreatedAtUtc)
             .Take(5)
-            .Select(MapCampaign)
+            .Select(x => new DonationCampaignDto
+            {
+                CampaignId = x.Id,
+                OrganizationId = x.OrganizationProfileId,
+                OrganizationName = organization.OrganizationName,
+                Title = x.Title,
+                Description = x.Description,
+                RequestedMedicinesSummary = x.RequestedMedicinesSummary,
+                City = x.City,
+                Area = x.Area,
+                IsUrgent = x.IsUrgent,
+                AcceptsPublicDonations = x.AcceptsPublicDonations,
+                Status = x.Status,
+                StartsAtUtc = x.StartsAtUtc,
+                EndsAtUtc = x.EndsAtUtc,
+                CreatedAtUtc = x.CreatedAtUtc
+            })
             .ToList();
 
         return MapDashboard(organization, pendingDonationOffersCount, openAssistanceRequestsCount, recentCampaigns);
@@ -59,6 +85,110 @@ public class OrganizationManagementService(
         return await GetMyOrganizationAsync(userId, cancellationToken);
     }
 
+    public async Task<OrganizationVerificationSummaryDto> GetMyVerificationAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var organization = await GetOwnedOrganizationAsync(userId, requireApproved: false, cancellationToken);
+        return MapVerificationSummary(organization);
+    }
+
+    public async Task<OrganizationVerificationSummaryDto> UploadVerificationDocumentAsync(
+        Guid userId,
+        string documentType,
+        string originalFileName,
+        string? contentType,
+        long fileSizeBytes,
+        Stream content,
+        CancellationToken cancellationToken = default)
+    {
+        var organization = await GetOwnedOrganizationAsync(userId, requireApproved: false, cancellationToken);
+        var normalizedDocumentType = NormalizeDocumentType(documentType);
+        var safeOriginalFileName = Path.GetFileName(originalFileName);
+        var extension = Path.GetExtension(safeOriginalFileName);
+
+        if (string.IsNullOrWhiteSpace(safeOriginalFileName))
+        {
+            throw new InvalidOperationException("Document file name is required.");
+        }
+
+        if (!AllowedVerificationExtensions.Contains(extension))
+        {
+            throw new InvalidOperationException("Only PDF, PNG, JPG, and JPEG files are allowed.");
+        }
+
+        if (fileSizeBytes <= 0)
+        {
+            throw new InvalidOperationException("Verification document file is empty.");
+        }
+
+        if (fileSizeBytes > MaxVerificationDocumentSizeBytes)
+        {
+            throw new InvalidOperationException("Verification document size must not exceed 10 MB.");
+        }
+
+        var storedDocument = await verificationStorageService.SaveAsync(
+            organization.Id,
+            safeOriginalFileName,
+            contentType,
+            content,
+            cancellationToken);
+
+        foreach (var existingDocument in organization.VerificationDocuments.Where(x => x.IsActive && x.DocumentType == normalizedDocumentType))
+        {
+            existingDocument.IsActive = false;
+        }
+
+        var document = new OrganizationVerificationDocument
+        {
+            OrganizationProfileId = organization.Id,
+            UploadedByUserId = userId,
+            DocumentType = normalizedDocumentType,
+            OriginalFileName = safeOriginalFileName,
+            StoredFileName = storedDocument.StoredFileName,
+            ContentType = storedDocument.ContentType,
+            RelativePath = storedDocument.RelativePath,
+            FileSizeBytes = fileSizeBytes,
+            IsActive = true
+        };
+
+        await context.OrganizationVerificationDocuments.AddAsync(document, cancellationToken);
+
+        organization.IsApproved = false;
+        organization.VerificationStatus = OrganizationVerificationStatuses.PendingReview;
+        organization.VerificationNotes = null;
+        organization.VerifiedAtUtc = null;
+        organization.VerificationSubmittedAtUtc = DateTime.UtcNow;
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        organization.VerificationDocuments.Add(document);
+        return MapVerificationSummary(organization);
+    }
+
+    public async Task<OrganizationVerificationDocumentFileDto> GetMyVerificationDocumentAsync(
+        Guid userId,
+        Guid documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var organization = await GetOwnedOrganizationAsync(userId, requireApproved: false, cancellationToken);
+
+        var document = organization.VerificationDocuments
+            .FirstOrDefault(x => x.Id == documentId && x.IsActive)
+            ?? throw new KeyNotFoundException("Verification document was not found.");
+
+        var absolutePath = verificationStorageService.GetAbsolutePath(document.RelativePath);
+        if (!File.Exists(absolutePath))
+        {
+            throw new FileNotFoundException("Verification document file was not found on disk.", absolutePath);
+        }
+
+        return new OrganizationVerificationDocumentFileDto
+        {
+            DocumentId = document.Id,
+            OriginalFileName = document.OriginalFileName,
+            ContentType = document.ContentType,
+            AbsolutePath = absolutePath
+        };
+    }
     public async Task<IReadOnlyList<DonationCampaignDto>> GetMyCampaignsAsync(
         Guid userId,
         string? status,
@@ -249,7 +379,6 @@ public class OrganizationManagementService(
 
         return MapOrganizationDonationOffer(offer);
     }
-
     public async Task<IReadOnlyList<OrganizationAssistanceRequestDto>> GetMyAssistanceRequestsAsync(
         Guid userId,
         OrganizationAssistanceRequestQueryRequest request,
@@ -367,7 +496,23 @@ public class OrganizationManagementService(
             .Where(x => x.Status == DonationCampaignStatuses.Active)
             .OrderByDescending(x => x.IsUrgent)
             .ThenByDescending(x => x.CreatedAtUtc)
-            .Select(MapCampaign)
+            .Select(x => new DonationCampaignDto
+            {
+                CampaignId = x.Id,
+                OrganizationId = x.OrganizationProfileId,
+                OrganizationName = organization.OrganizationName,
+                Title = x.Title,
+                Description = x.Description,
+                RequestedMedicinesSummary = x.RequestedMedicinesSummary,
+                City = x.City,
+                Area = x.Area,
+                IsUrgent = x.IsUrgent,
+                AcceptsPublicDonations = x.AcceptsPublicDonations,
+                Status = x.Status,
+                StartsAtUtc = x.StartsAtUtc,
+                EndsAtUtc = x.EndsAtUtc,
+                CreatedAtUtc = x.CreatedAtUtc
+            })
             .ToList();
 
         return new OrganizationDetailsDto
@@ -422,6 +567,7 @@ public class OrganizationManagementService(
         var organization = await context.OrganizationProfiles
             .Include(x => x.AppUser)
             .Include(x => x.DonationCampaigns)
+            .Include(x => x.VerificationDocuments)
             .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Organization profile was not found.");
 
@@ -437,7 +583,6 @@ public class OrganizationManagementService(
 
         return organization;
     }
-
     private static OrganizationDashboardDto MapDashboard(
         OrganizationProfile organization,
         int pendingDonationOffersCount,
@@ -457,11 +602,44 @@ public class OrganizationManagementService(
             Address = organization.Address,
             Description = organization.Description,
             IsApproved = organization.IsApproved,
+            VerificationStatus = organization.VerificationStatus,
+            VerificationNotes = organization.VerificationNotes,
+            VerificationSubmittedAtUtc = organization.VerificationSubmittedAtUtc,
+            VerifiedAtUtc = organization.VerifiedAtUtc,
+            VerificationDocumentsCount = organization.VerificationDocuments.Count(x => x.IsActive),
             TotalCampaignsCount = organization.DonationCampaigns.Count,
             ActiveCampaignsCount = organization.DonationCampaigns.Count(x => x.Status == DonationCampaignStatuses.Active),
             PendingDonationOffersCount = pendingDonationOffersCount,
             OpenAssistanceRequestsCount = openAssistanceRequestsCount,
             RecentCampaigns = recentCampaigns
+        };
+
+    private static OrganizationVerificationSummaryDto MapVerificationSummary(OrganizationProfile organization) =>
+        new()
+        {
+            OrganizationId = organization.Id,
+            OrganizationName = organization.OrganizationName,
+            IsApproved = organization.IsApproved,
+            VerificationStatus = organization.VerificationStatus,
+            VerificationNotes = organization.VerificationNotes,
+            VerificationSubmittedAtUtc = organization.VerificationSubmittedAtUtc,
+            VerifiedAtUtc = organization.VerifiedAtUtc,
+            Documents = organization.VerificationDocuments
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(MapDocument)
+                .ToList()
+        };
+
+    private static OrganizationVerificationDocumentDto MapDocument(OrganizationVerificationDocument document) =>
+        new()
+        {
+            DocumentId = document.Id,
+            DocumentType = document.DocumentType,
+            OriginalFileName = document.OriginalFileName,
+            ContentType = document.ContentType,
+            FileSizeBytes = document.FileSizeBytes,
+            UploadedAtUtc = document.CreatedAtUtc
         };
 
     private static OrganizationSummaryDto MapOrganizationSummary(OrganizationProfile organization) =>
@@ -550,8 +728,17 @@ public class OrganizationManagementService(
 
     private static int NormalizeTake(int take) => take < 1 ? 20 : Math.Min(take, 100);
 
+    private static string NormalizeDocumentType(string documentType)
+    {
+        var normalizedDocumentType = documentType.Trim();
+        if (!OrganizationDocumentTypes.All.Contains(normalizedDocumentType))
+        {
+            throw new InvalidOperationException("Verification document type is not supported.");
+        }
+
+        return normalizedDocumentType;
+    }
+
     private static string? NormalizeOptionalText(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
-
-

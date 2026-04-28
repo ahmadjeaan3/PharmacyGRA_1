@@ -1,15 +1,19 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
+using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.DTOs.Admin;
+using PharmacyProjectGRA.Application.DTOs.Organizations;
 using PharmacyProjectGRA.Domain.Constants;
+using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
 
 public class AdminManagementService(
     PharmacyDbContext context,
-    INotificationService notificationService) : IAdminManagementService
+    INotificationService notificationService,
+    IOrganizationVerificationStorageService verificationStorageService) : IAdminManagementService
 {
     public async Task<IReadOnlyList<AdminPharmacyDto>> GetPendingPharmaciesAsync(CancellationToken cancellationToken = default)
     {
@@ -62,7 +66,7 @@ public class AdminManagementService(
                     ? $"Your pharmacy {pharmacy.PharmacyName} has been approved."
                     : $"Your pharmacy {pharmacy.PharmacyName} is no longer approved.",
                 pharmacy.Id,
-                nameof(Domain.Entities.PharmacyProfile),
+                nameof(PharmacyProfile),
                 cancellationToken);
         }
 
@@ -74,8 +78,10 @@ public class AdminManagementService(
         return await context.OrganizationProfiles
             .AsNoTracking()
             .Include(x => x.AppUser)
+            .Include(x => x.VerificationDocuments)
             .Where(x => !x.IsApproved)
-            .OrderBy(x => x.CreatedAtUtc)
+            .OrderByDescending(x => x.VerificationSubmittedAtUtc ?? x.CreatedAtUtc)
+            .ThenBy(x => x.CreatedAtUtc)
             .Select(x => new AdminOrganizationDto
             {
                 OrganizationId = x.Id,
@@ -89,6 +95,8 @@ public class AdminManagementService(
                 Area = x.Area,
                 Address = x.Address,
                 IsApproved = x.IsApproved,
+                VerificationStatus = x.VerificationStatus,
+                VerificationDocumentsCount = x.VerificationDocuments.Count(y => y.IsActive),
                 CreatedAtUtc = x.CreatedAtUtc
             })
             .ToListAsync(cancellationToken);
@@ -101,11 +109,26 @@ public class AdminManagementService(
     {
         var organization = await context.OrganizationProfiles
             .Include(x => x.AppUser)
+            .Include(x => x.VerificationDocuments)
             .FirstOrDefaultAsync(x => x.Id == organizationId, cancellationToken)
             ?? throw new KeyNotFoundException("Organization was not found.");
 
         var statusChanged = organization.IsApproved != request.IsApproved;
         organization.IsApproved = request.IsApproved;
+
+        if (request.IsApproved)
+        {
+            organization.VerificationStatus = OrganizationVerificationStatuses.Approved;
+            organization.VerifiedAtUtc ??= DateTime.UtcNow;
+        }
+        else if (organization.VerificationStatus == OrganizationVerificationStatuses.Approved)
+        {
+            organization.VerificationStatus = organization.VerificationDocuments.Any(x => x.IsActive)
+                ? OrganizationVerificationStatuses.NeedsUpdate
+                : OrganizationVerificationStatuses.PendingDocuments;
+            organization.VerifiedAtUtc = null;
+        }
+
         await context.SaveChangesAsync(cancellationToken);
 
         if (statusChanged)
@@ -118,14 +141,92 @@ public class AdminManagementService(
                     ? $"Your organization {organization.OrganizationName} has been approved."
                     : $"Your organization {organization.OrganizationName} is no longer approved.",
                 organization.Id,
-                nameof(Domain.Entities.OrganizationProfile),
+                nameof(OrganizationProfile),
                 cancellationToken);
         }
 
         return Map(organization);
     }
 
-    private static AdminPharmacyDto Map(Domain.Entities.PharmacyProfile pharmacy) =>
+    public async Task<AdminOrganizationVerificationDto> GetOrganizationVerificationAsync(Guid organizationId, CancellationToken cancellationToken = default)
+    {
+        var organization = await context.OrganizationProfiles
+            .AsNoTracking()
+            .Include(x => x.AppUser)
+            .Include(x => x.VerificationDocuments)
+            .FirstOrDefaultAsync(x => x.Id == organizationId, cancellationToken)
+            ?? throw new KeyNotFoundException("Organization was not found.");
+
+        return MapVerification(organization);
+    }
+
+    public async Task<AdminOrganizationVerificationDto> ReviewOrganizationVerificationAsync(
+        Guid organizationId,
+        ReviewOrganizationVerificationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var organization = await context.OrganizationProfiles
+            .Include(x => x.AppUser)
+            .Include(x => x.VerificationDocuments)
+            .FirstOrDefaultAsync(x => x.Id == organizationId, cancellationToken)
+            ?? throw new KeyNotFoundException("Organization was not found.");
+
+        if (!organization.VerificationDocuments.Any(x => x.IsActive))
+        {
+            throw new InvalidOperationException("Organization has no verification documents to review.");
+        }
+
+        var now = DateTime.UtcNow;
+        organization.VerificationStatus = request.VerificationStatus.Trim();
+        organization.VerificationNotes = NormalizeOptionalText(request.VerificationNotes);
+        organization.IsApproved = organization.VerificationStatus == OrganizationVerificationStatuses.Approved;
+        organization.VerifiedAtUtc = organization.IsApproved ? now : null;
+        organization.VerificationSubmittedAtUtc ??= now;
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        await notificationService.CreateAsync(
+            organization.AppUserId,
+            NotificationTypes.OrganizationVerificationReviewed,
+            "Organization verification reviewed",
+            organization.IsApproved
+                ? $"Your organization {organization.OrganizationName} has been verified and approved."
+                : $"Your organization {organization.OrganizationName} verification status is now {organization.VerificationStatus}.",
+            organization.Id,
+            nameof(OrganizationProfile),
+            cancellationToken);
+
+        return MapVerification(organization);
+    }
+
+    public async Task<OrganizationVerificationDocumentFileDto> GetOrganizationVerificationDocumentAsync(
+        Guid organizationId,
+        Guid documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var document = await context.OrganizationVerificationDocuments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.OrganizationProfileId == organizationId && x.Id == documentId && x.IsActive,
+                cancellationToken)
+            ?? throw new KeyNotFoundException("Verification document was not found.");
+
+        var absolutePath = verificationStorageService.GetAbsolutePath(document.RelativePath);
+        if (!File.Exists(absolutePath))
+        {
+            throw new FileNotFoundException("Verification document file was not found on disk.", absolutePath);
+        }
+
+        return new OrganizationVerificationDocumentFileDto
+        {
+            DocumentId = document.Id,
+            OriginalFileName = document.OriginalFileName,
+            ContentType = document.ContentType,
+            AbsolutePath = absolutePath
+        };
+    }
+
+    private static AdminPharmacyDto Map(PharmacyProfile pharmacy) =>
         new()
         {
             PharmacyId = pharmacy.Id,
@@ -144,7 +245,7 @@ public class AdminManagementService(
             CreatedAtUtc = pharmacy.CreatedAtUtc
         };
 
-    private static AdminOrganizationDto Map(Domain.Entities.OrganizationProfile organization) =>
+    private static AdminOrganizationDto Map(OrganizationProfile organization) =>
         new()
         {
             OrganizationId = organization.Id,
@@ -158,6 +259,41 @@ public class AdminManagementService(
             Area = organization.Area,
             Address = organization.Address,
             IsApproved = organization.IsApproved,
+            VerificationStatus = organization.VerificationStatus,
+            VerificationDocumentsCount = organization.VerificationDocuments.Count(x => x.IsActive),
             CreatedAtUtc = organization.CreatedAtUtc
         };
+
+    private static AdminOrganizationVerificationDto MapVerification(OrganizationProfile organization) =>
+        new()
+        {
+            OrganizationId = organization.Id,
+            OrganizationName = organization.OrganizationName,
+            OwnerUserId = organization.AppUserId,
+            OwnerFullName = organization.AppUser.FullName,
+            OwnerEmail = organization.AppUser.Email ?? string.Empty,
+            PhoneNumber = organization.AppUser.PhoneNumber,
+            RegistrationNumber = organization.RegistrationNumber,
+            IsApproved = organization.IsApproved,
+            VerificationStatus = organization.VerificationStatus,
+            VerificationNotes = organization.VerificationNotes,
+            VerificationSubmittedAtUtc = organization.VerificationSubmittedAtUtc,
+            VerifiedAtUtc = organization.VerifiedAtUtc,
+            Documents = organization.VerificationDocuments
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => new OrganizationVerificationDocumentDto
+                {
+                    DocumentId = x.Id,
+                    DocumentType = x.DocumentType,
+                    OriginalFileName = x.OriginalFileName,
+                    ContentType = x.ContentType,
+                    FileSizeBytes = x.FileSizeBytes,
+                    UploadedAtUtc = x.CreatedAtUtc
+                })
+                .ToList()
+        };
+
+    private static string? NormalizeOptionalText(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

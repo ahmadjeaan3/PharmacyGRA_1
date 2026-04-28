@@ -1,4 +1,4 @@
-﻿namespace PharmacyProjectGRA.Application.DTOs.Users;
+namespace PharmacyProjectGRA.Application.DTOs.Users;
 
 public class UserPharmacySummaryDto
 {
@@ -21,4 +21,5 @@ public class UserPharmacySummaryDto
     public bool IsApproved { get; set; }
     public bool IsOpenNow { get; set; }
     public string StatusText { get; set; } = string.Empty;
+    public double RankingScore { get; set; }
 }

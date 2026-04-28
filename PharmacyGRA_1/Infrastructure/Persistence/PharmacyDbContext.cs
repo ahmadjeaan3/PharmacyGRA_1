@@ -10,6 +10,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
 {
     public DbSet<PharmacyProfile> PharmacyProfiles => Set<PharmacyProfile>();
     public DbSet<OrganizationProfile> OrganizationProfiles => Set<OrganizationProfile>();
+    public DbSet<OrganizationVerificationDocument> OrganizationVerificationDocuments => Set<OrganizationVerificationDocument>();
     public DbSet<DonationCampaign> DonationCampaigns => Set<DonationCampaign>();
     public DbSet<MedicineDonationOffer> MedicineDonationOffers => Set<MedicineDonationOffer>();
     public DbSet<MedicineAssistanceRequest> MedicineAssistanceRequests => Set<MedicineAssistanceRequest>();
@@ -85,8 +86,30 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.Area).HasMaxLength(100);
             entity.Property(x => x.Address).HasMaxLength(300);
             entity.Property(x => x.Description).HasMaxLength(2000);
+            entity.Property(x => x.VerificationStatus).HasMaxLength(50);
+            entity.Property(x => x.VerificationNotes).HasMaxLength(2000);
+            entity.HasMany(x => x.VerificationDocuments)
+                .WithOne(x => x.OrganizationProfile)
+                .HasForeignKey(x => x.OrganizationProfileId)
+                .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(x => x.AppUserId).IsUnique();
             entity.HasIndex(x => x.RegistrationNumber);
+            entity.HasIndex(x => x.VerificationStatus);
+        });
+
+        builder.Entity<OrganizationVerificationDocument>(entity =>
+        {
+            entity.ToTable("OrganizationVerificationDocuments");
+            entity.Property(x => x.DocumentType).HasMaxLength(100);
+            entity.Property(x => x.OriginalFileName).HasMaxLength(260);
+            entity.Property(x => x.StoredFileName).HasMaxLength(260);
+            entity.Property(x => x.ContentType).HasMaxLength(150);
+            entity.Property(x => x.RelativePath).HasMaxLength(500);
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(x => x.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.OrganizationProfileId, x.DocumentType, x.IsActive });
         });
 
         builder.Entity<DonationCampaign>(entity =>
@@ -300,10 +323,12 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         builder.Entity<ChatSession>(entity =>
         {
             entity.Property(x => x.Title).HasMaxLength(200);
+            entity.Property(x => x.EndedAtUtc).HasColumnType("datetime2");
             entity.HasOne(x => x.User)
                 .WithMany(x => x.ChatSessions)
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.UserId, x.LastActivityAtUtc });
         });
 
         builder.Entity<ChatMessage>(entity =>
@@ -328,3 +353,9 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         });
     }
 }
+
+
+
+
+
+

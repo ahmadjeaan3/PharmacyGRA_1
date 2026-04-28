@@ -402,7 +402,8 @@ public class PharmacyManagementService(
 
         if (!string.IsNullOrWhiteSpace(request.Status))
         {
-            query = query.Where(x => x.Status == request.Status);
+            var normalizedStatus = MedicineRequestWorkflow.Normalize(request.Status);
+            query = query.Where(x => x.Status == normalizedStatus);
         }
 
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
@@ -450,28 +451,19 @@ public class PharmacyManagementService(
             .FirstOrDefaultAsync(x => x.Id == requestId && x.PharmacyProfileId == pharmacy.Id, cancellationToken)
             ?? throw new KeyNotFoundException("Medicine request was not found.");
 
-        medicineRequest.Status = request.Status;
-        medicineRequest.PharmacyResponseNote = string.IsNullOrWhiteSpace(request.PharmacyResponseNote)
-            ? null
-            : request.PharmacyResponseNote.Trim();
-        medicineRequest.StatusUpdatedAtUtc = DateTime.UtcNow;
-
-        if (request.Status is MedicineRequestStatuses.Accepted or MedicineRequestStatuses.Rejected or MedicineRequestStatuses.Fulfilled)
-        {
-            medicineRequest.RespondedAtUtc = DateTime.UtcNow;
-        }
-
-        medicineRequest.FulfilledAtUtc = request.Status == MedicineRequestStatuses.Fulfilled
-            ? DateTime.UtcNow
-            : null;
+        MedicineRequestWorkflowService.ApplyPharmacyStatusUpdate(
+            medicineRequest,
+            request.Status,
+            request.PharmacyResponseNote,
+            DateTime.UtcNow);
 
         await context.SaveChangesAsync(cancellationToken);
 
         await notificationService.CreateAsync(
             medicineRequest.UserId,
             NotificationTypes.MedicineRequestStatusUpdated,
-            BuildRequestNotificationTitle(medicineRequest.Status),
-            BuildRequestNotificationMessage(pharmacy.PharmacyName, medicineRequest.Medicine.Name, medicineRequest.Status, medicineRequest.PharmacyResponseNote),
+            MedicineRequestWorkflowService.BuildNotificationTitle(medicineRequest.Status),
+            MedicineRequestWorkflowService.BuildNotificationMessage(pharmacy.PharmacyName, medicineRequest.Medicine.Name, medicineRequest.Status, medicineRequest.PharmacyResponseNote),
             medicineRequest.Id,
             nameof(MedicineRequest),
             cancellationToken);
@@ -655,7 +647,7 @@ public class PharmacyManagementService(
             .Select(x => MapInventoryAlert(x, "LowStock"))
             .ToList();
         var pendingRequestsCount = pharmacy.MedicineRequests.Count(x => x.Status == MedicineRequestStatuses.Pending);
-        var activeRequestsCount = pharmacy.MedicineRequests.Count(x => x.Status == MedicineRequestStatuses.Pending || x.Status == MedicineRequestStatuses.Seen || x.Status == MedicineRequestStatuses.Accepted);
+        var activeRequestsCount = pharmacy.MedicineRequests.Count(x => MedicineRequestWorkflow.IsActiveStatus(x.Status));
 
         return new PharmacyDashboardDto
         {
@@ -784,68 +776,10 @@ public class PharmacyManagementService(
         };
 
     private static PharmacyRequestSummaryDto MapRequestSummary(MedicineRequest request) =>
-        new()
-        {
-            RequestId = request.Id,
-            PharmacyId = request.PharmacyProfileId,
-            UserId = request.UserId,
-            MedicineId = request.MedicineId,
-            MedicineName = request.Medicine.Name,
-            UserFullName = request.User.FullName,
-            UserPhoneNumber = request.User.PhoneNumber,
-            RequestedQuantity = request.RequestedQuantity,
-            Status = request.Status,
-            Note = request.Note,
-            CreatedAtUtc = request.CreatedAtUtc,
-            StatusUpdatedAtUtc = request.StatusUpdatedAtUtc
-        };
+        MedicineRequestWorkflowService.MapPharmacySummary(request);
 
-    private static PharmacyRequestDetailsDto MapRequestDetails(MedicineRequest request, InventoryItem? inventoryItem)
-    {
-        var summary = MapRequestSummary(request);
-        return new PharmacyRequestDetailsDto
-        {
-            RequestId = summary.RequestId,
-            PharmacyId = summary.PharmacyId,
-            UserId = summary.UserId,
-            MedicineId = summary.MedicineId,
-            MedicineName = summary.MedicineName,
-            UserFullName = summary.UserFullName,
-            UserPhoneNumber = summary.UserPhoneNumber,
-            RequestedQuantity = summary.RequestedQuantity,
-            Status = summary.Status,
-            Note = summary.Note,
-            CreatedAtUtc = summary.CreatedAtUtc,
-            StatusUpdatedAtUtc = summary.StatusUpdatedAtUtc,
-            PharmacyName = request.PharmacyProfile.PharmacyName,
-            UserEmail = request.User.Email ?? string.Empty,
-            PharmacyResponseNote = request.PharmacyResponseNote,
-            RespondedAtUtc = request.RespondedAtUtc,
-            FulfilledAtUtc = request.FulfilledAtUtc,
-            IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-            CurrentInventoryQuantity = inventoryItem?.Quantity ?? 0
-        };
-    }
-
-    private static string BuildRequestNotificationTitle(string status) =>
-        status switch
-        {
-            MedicineRequestStatuses.Pending => "Medicine request pending",
-            MedicineRequestStatuses.Seen => "Medicine request seen",
-            MedicineRequestStatuses.Accepted => "Medicine request accepted",
-            MedicineRequestStatuses.Rejected => "Medicine request rejected",
-            MedicineRequestStatuses.Fulfilled => "Medicine request completed",
-            MedicineRequestStatuses.Cancelled => "Medicine request cancelled",
-            _ => "Medicine request updated"
-        };
-
-    private static string BuildRequestNotificationMessage(string pharmacyName, string medicineName, string status, string? pharmacyResponseNote)
-    {
-        var message = $"{pharmacyName} updated your request for {medicineName} to {status}.";
-        return string.IsNullOrWhiteSpace(pharmacyResponseNote)
-            ? message
-            : $"{message} Note: {pharmacyResponseNote.Trim()}";
-    }
+    private static PharmacyRequestDetailsDto MapRequestDetails(MedicineRequest request, InventoryItem? inventoryItem) =>
+        MedicineRequestWorkflowService.MapPharmacyDetails(request, inventoryItem);
 
     private static string GetStockStatus(InventoryItem inventoryItem)
     {
@@ -927,6 +861,8 @@ public class PharmacyManagementService(
             ? null
             : $"https://www.google.com/maps/place/?q=place_id:{placeId}";
 }
+
+
 
 
 

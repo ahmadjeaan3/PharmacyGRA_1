@@ -1,4 +1,4 @@
-﻿namespace PharmacyProjectGRA.Domain.Constants;
+namespace PharmacyProjectGRA.Domain.Constants;
 public static class NotificationTypes
 {
     public const string MedicineRequestCreated = "MedicineRequestCreated";
@@ -6,6 +6,7 @@ public static class NotificationTypes
     public const string MedicineRequestCancelled = "MedicineRequestCancelled";
     public const string PharmacyApprovalUpdated = "PharmacyApprovalUpdated";
     public const string OrganizationApprovalUpdated = "OrganizationApprovalUpdated";
+    public const string OrganizationVerificationReviewed = "OrganizationVerificationReviewed";
     public const string DonationOfferCreated = "DonationOfferCreated";
     public const string DonationOfferReviewed = "DonationOfferReviewed";
     public const string AssistanceRequestCreated = "AssistanceRequestCreated";
@@ -17,6 +18,7 @@ public static class NotificationTypes
         MedicineRequestCancelled,
         PharmacyApprovalUpdated,
         OrganizationApprovalUpdated,
+        OrganizationVerificationReviewed,
         DonationOfferCreated,
         DonationOfferReviewed,
         AssistanceRequestCreated,

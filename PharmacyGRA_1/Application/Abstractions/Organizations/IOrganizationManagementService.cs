@@ -1,9 +1,12 @@
-using PharmacyProjectGRA.Application.DTOs.Organizations;
+﻿using PharmacyProjectGRA.Application.DTOs.Organizations;
 namespace PharmacyProjectGRA.Application.Abstractions.Organizations;
 public interface IOrganizationManagementService
 {
     Task<OrganizationDashboardDto> GetMyOrganizationAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<OrganizationDashboardDto> UpdateMyProfileAsync(Guid userId, UpdateOrganizationProfileRequest request, CancellationToken cancellationToken = default);
+    Task<OrganizationVerificationSummaryDto> GetMyVerificationAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<OrganizationVerificationSummaryDto> UploadVerificationDocumentAsync(Guid userId, string documentType, string originalFileName, string? contentType, long fileSizeBytes, Stream content, CancellationToken cancellationToken = default);
+    Task<OrganizationVerificationDocumentFileDto> GetMyVerificationDocumentAsync(Guid userId, Guid documentId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DonationCampaignDto>> GetMyCampaignsAsync(Guid userId, string? status, int take, CancellationToken cancellationToken = default);
     Task<DonationCampaignDto> CreateCampaignAsync(Guid userId, CreateDonationCampaignRequest request, CancellationToken cancellationToken = default);
     Task<DonationCampaignDto> UpdateCampaignStatusAsync(Guid userId, Guid campaignId, UpdateDonationCampaignStatusRequest request, CancellationToken cancellationToken = default);

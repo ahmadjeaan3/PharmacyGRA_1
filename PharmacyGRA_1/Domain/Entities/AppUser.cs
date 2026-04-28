@@ -1,6 +1,8 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using PharmacyProjectGRA.Domain.Constants;
+
 namespace PharmacyProjectGRA.Domain.Entities;
+
 public class AppUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
@@ -23,3 +25,5 @@ public class AppUser : IdentityUser<Guid>
     public ICollection<MedicineDonationOffer> DonationOffers { get; set; } = [];
     public ICollection<MedicineAssistanceRequest> AssistanceRequests { get; set; } = [];
 }
+
+

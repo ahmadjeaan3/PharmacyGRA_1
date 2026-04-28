@@ -17,8 +17,10 @@ public interface INotificationService
         Guid userId,
         int take = 20,
         bool unreadOnly = false,
+        string? type = null,
         CancellationToken cancellationToken = default);
 
+    Task<NotificationSummaryDto> GetMySummaryAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<NotificationDto> MarkAsReadAsync(Guid userId, Guid notificationId, CancellationToken cancellationToken = default);
     Task<int> MarkAllAsReadAsync(Guid userId, CancellationToken cancellationToken = default);

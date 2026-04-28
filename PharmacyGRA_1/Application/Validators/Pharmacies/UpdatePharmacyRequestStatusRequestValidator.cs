@@ -1,4 +1,4 @@
-using FluentValidation;
+﻿using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Domain.Constants;
 
@@ -10,8 +10,10 @@ public class UpdatePharmacyRequestStatusRequestValidator : AbstractValidator<Upd
     {
         RuleFor(x => x.Status)
             .NotEmpty()
-            .Must(MedicineRequestStatuses.All.Contains)
+            .Must(MedicineRequestWorkflow.IsSupported)
             .WithMessage("Invalid request status.");
-        RuleFor(x => x.PharmacyResponseNote).MaximumLength(1000);
+
+        RuleFor(x => x.PharmacyResponseNote)
+            .MaximumLength(1000);
     }
 }

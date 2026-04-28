@@ -1,6 +1,7 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PharmacyProjectGRA.Api.Contracts.Organizations;
 using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.DTOs.Organizations;
 
@@ -22,6 +23,47 @@ public class OrganizationController(IOrganizationManagementService organizationM
     [HttpPut("me/profile")]
     public async Task<IActionResult> UpdateMyProfile([FromBody] UpdateOrganizationProfileRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await organizationManagementService.UpdateMyProfileAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/verification")]
+    public async Task<IActionResult> GetMyVerification(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await organizationManagementService.GetMyVerificationAsync(GetCurrentUserId(), cancellationToken)));
+
+    [HttpPost("me/verification/documents")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(10_485_760)]
+    public async Task<IActionResult> UploadVerificationDocument(
+        [FromForm] UploadOrganizationVerificationDocumentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.File is null)
+        {
+            return BadRequest(new { error = "Verification document file is required." });
+        }
+
+        if (request.File.Length <= 0)
+        {
+            return BadRequest(new { error = "Verification document file is empty." });
+        }
+
+        await using var stream = request.File.OpenReadStream();
+        return await ExecuteAsync(async () =>
+            Ok(await organizationManagementService.UploadVerificationDocumentAsync(
+                GetCurrentUserId(),
+                request.DocumentType,
+                request.File.FileName,
+                request.File.ContentType,
+                request.File.Length,
+                stream,
+                cancellationToken)));
+    }
+
+    [HttpGet("me/verification/documents/{documentId:guid}")]
+    public async Task<IActionResult> GetMyVerificationDocument(Guid documentId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var document = await organizationManagementService.GetMyVerificationDocumentAsync(GetCurrentUserId(), documentId, cancellationToken);
+            return PhysicalFile(document.AbsolutePath, document.ContentType, document.OriginalFileName);
+        });
 
     [HttpGet("me/campaigns")]
     public async Task<IActionResult> GetMyCampaigns([FromQuery] string? status, [FromQuery] int take = 20, CancellationToken cancellationToken = default) =>
@@ -61,6 +103,10 @@ public class OrganizationController(IOrganizationManagementService organizationM
         {
             return NotFound(new { error = ex.Message });
         }
+        catch (FileNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { error = ex.Message });
@@ -79,3 +125,4 @@ public class OrganizationController(IOrganizationManagementService organizationM
             : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
     }
 }
+

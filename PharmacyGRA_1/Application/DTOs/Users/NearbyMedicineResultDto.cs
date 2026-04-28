@@ -11,5 +11,6 @@ public class NearbyMedicineResultDto
     public bool RequiresPrescription { get; set; }
     public int QuantityAvailable { get; set; }
     public decimal SellingPrice { get; set; }
+    public double RankingScore { get; set; }
     public UserPharmacySummaryDto Pharmacy { get; set; } = new();
 }

@@ -1,0 +1,31 @@
+﻿namespace PharmacyProjectGRA.Application.DTOs.Admin;
+
+public class AdminDashboardDto
+{
+    public int TotalUsers { get; set; }
+    public int ActiveUsers { get; set; }
+    public int TotalPharmacies { get; set; }
+    public int ApprovedPharmacies { get; set; }
+    public int PendingPharmacies { get; set; }
+    public int TotalOrganizations { get; set; }
+    public int ApprovedOrganizations { get; set; }
+    public int PendingOrganizations { get; set; }
+    public int PendingOrganizationVerifications { get; set; }
+    public int TotalMedicineRequests { get; set; }
+    public int ActiveMedicineRequests { get; set; }
+    public int PendingMedicineRequests { get; set; }
+    public int ReadyForPickupRequests { get; set; }
+    public int CompletedMedicineRequests { get; set; }
+    public int RejectedMedicineRequests { get; set; }
+    public int CancelledMedicineRequests { get; set; }
+    public int TotalDonationOffers { get; set; }
+    public int PendingDonationOffers { get; set; }
+    public int TotalAssistanceRequests { get; set; }
+    public int OpenAssistanceRequests { get; set; }
+    public int TotalSearches { get; set; }
+    public int SearchesLast7Days { get; set; }
+    public DateTime GeneratedAtUtc { get; set; }
+    public IReadOnlyList<AdminDashboardRequestStatusCountDto> RequestStatusCounts { get; set; } = [];
+    public IReadOnlyList<AdminDashboardRecentMedicineRequestDto> RecentMedicineRequests { get; set; } = [];
+    public IReadOnlyList<AdminDashboardTopSearchDto> TopSearchQueries { get; set; } = [];
+}

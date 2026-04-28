@@ -8,8 +8,15 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [ApiController]
 [Route("api/admin")]
 [Authorize(Roles = "Admin")]
-public class AdminController(IAdminManagementService adminManagementService) : ControllerBase
+public class AdminController(
+    IAdminManagementService adminManagementService,
+    IAdminDashboardService adminDashboardService) : ControllerBase
 {
+    [HttpGet("dashboard")]
+    [ProducesResponseType(typeof(AdminDashboardDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDashboard(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await adminDashboardService.GetDashboardAsync(cancellationToken)));
+
     [HttpGet("pharmacies/pending")]
     [ProducesResponseType(typeof(IReadOnlyList<AdminPharmacyDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPendingPharmacies(CancellationToken cancellationToken) =>
@@ -36,6 +43,27 @@ public class AdminController(IAdminManagementService adminManagementService) : C
         CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await adminManagementService.UpdateOrganizationApprovalAsync(organizationId, request, cancellationToken)));
 
+    [HttpGet("organizations/{organizationId:guid}/verification")]
+    [ProducesResponseType(typeof(AdminOrganizationVerificationDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOrganizationVerification(Guid organizationId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await adminManagementService.GetOrganizationVerificationAsync(organizationId, cancellationToken)));
+
+    [HttpPut("organizations/{organizationId:guid}/verification")]
+    [ProducesResponseType(typeof(AdminOrganizationVerificationDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ReviewOrganizationVerification(
+        Guid organizationId,
+        [FromBody] ReviewOrganizationVerificationRequest request,
+        CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await adminManagementService.ReviewOrganizationVerificationAsync(organizationId, request, cancellationToken)));
+
+    [HttpGet("organizations/{organizationId:guid}/verification/documents/{documentId:guid}")]
+    public async Task<IActionResult> GetOrganizationVerificationDocument(Guid organizationId, Guid documentId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var document = await adminManagementService.GetOrganizationVerificationDocumentAsync(organizationId, documentId, cancellationToken);
+            return PhysicalFile(document.AbsolutePath, document.ContentType, document.OriginalFileName);
+        });
+
     private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)
     {
         try
@@ -43,6 +71,10 @@ public class AdminController(IAdminManagementService adminManagementService) : C
             return await action();
         }
         catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (FileNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
         }

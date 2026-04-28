@@ -10,12 +10,14 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
+using PharmacyProjectGRA.Application.Abstractions.Chat;
 using PharmacyProjectGRA.Application.Abstractions.Donations;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
+using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
 using PharmacyProjectGRA.Application.Validators.Auth;
@@ -50,6 +52,8 @@ public static class DependencyInjectionExtensions
         services.AddDataProtection()
             .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory))
             .SetApplicationName("PharmacyProjectGRA");
+
+        services.AddHttpContextAccessor();
 
         services.AddDbContext<PharmacyDbContext>(options =>
         {
@@ -155,14 +159,19 @@ public static class DependencyInjectionExtensions
         });
 
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IChatBotService, ChatBotService>();
         services.AddScoped<IAdminManagementService, AdminManagementService>();
+        services.AddScoped<IAdminDashboardService, AdminDashboardService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IDonationNetworkService, DonationNetworkService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IOrganizationManagementService, OrganizationManagementService>();
+        services.AddScoped<IOrganizationVerificationStorageService, OrganizationVerificationStorageService>();
         services.AddScoped<IPharmacyLocationCacheService, PharmacyLocationCacheService>();
+        services.AddScoped<IRankingService, RankingService>();
+        services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IPharmacyManagementService, PharmacyManagementService>();
         services.AddScoped<IUserFeaturesService, UserFeaturesService>();
 
@@ -174,3 +183,5 @@ public static class DependencyInjectionExtensions
         await DatabaseSeeder.SeedAsync(serviceProvider, cancellationToken);
     }
 }
+
+

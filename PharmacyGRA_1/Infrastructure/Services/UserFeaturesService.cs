@@ -1,7 +1,8 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
+using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.DTOs.Locations;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
@@ -16,7 +17,8 @@ public class UserFeaturesService(
     PharmacyDbContext context,
     IGooglePlacesService googlePlacesService,
     INotificationService notificationService,
-    IPharmacyLocationCacheService pharmacyLocationCacheService) : IUserFeaturesService
+    IPharmacyLocationCacheService pharmacyLocationCacheService,
+    ISearchService searchService) : IUserFeaturesService
 {
     public async Task<UserProfileDto> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -165,65 +167,7 @@ public class UserFeaturesService(
         UserNearbyPharmaciesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await GetTrackedUserAsync(userId, cancellationToken);
-        var (latitude, longitude) = await ResolveLocationAsync(
-            user,
-            request.Latitude,
-            request.Longitude,
-            cancellationToken);
-
-        var registeredNearby = (await GetRegisteredNearbyInternalAsync(latitude, longitude, request.RadiusInMeters, request.Take, cancellationToken)).ToList();
-
-        List<UserNearbyPharmacyMapItemDto> externalNearby = [];
-        var usedExternalFallback = false;
-
-        if (request.IncludeExternalFallback && registeredNearby.Count < request.Take)
-        {
-            var needed = Math.Max(1, Math.Max(request.ExternalTake, request.Take - registeredNearby.Count));
-            externalNearby = (await GetExternalNearbyInternalAsync(latitude, longitude, request.RadiusInMeters, needed, cancellationToken)).ToList();
-
-            if (externalNearby.Count > 0)
-            {
-                var registeredPlaceIds = registeredNearby
-                    .Where(x => !string.IsNullOrWhiteSpace(x.ExternalPlaceId))
-                    .Select(x => x.ExternalPlaceId!)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                externalNearby = externalNearby
-                    .Where(x => string.IsNullOrWhiteSpace(x.ExternalPlaceId) || !registeredPlaceIds.Contains(x.ExternalPlaceId))
-                    .Take(needed)
-                    .ToList();
-
-                usedExternalFallback = externalNearby.Count > 0;
-            }
-        }
-
-        var mapMarkers = registeredNearby
-            .Select(MapRegisteredPharmacyMarker)
-            .Concat(externalNearby)
-            .OrderBy(x => x.DistanceMeters)
-            .ThenByDescending(x => x.IsOpenNow)
-            .ToList();
-
-        return new UserLocationContextDto
-        {
-            UserId = user.Id,
-            HasSavedLocation = user.CurrentLatitude.HasValue && user.CurrentLongitude.HasValue,
-            Latitude = latitude,
-            Longitude = longitude,
-            AccuracyMeters = user.CurrentLocationAccuracyMeters,
-            LocationSource = string.IsNullOrWhiteSpace(user.CurrentLocationSource)
-                ? UserLocationSources.Unknown
-                : user.CurrentLocationSource,
-            LastLocationUpdatedAtUtc = user.LastLocationUpdatedAtUtc,
-            RadiusInMeters = request.RadiusInMeters,
-            RegisteredCount = registeredNearby.Count,
-            ExternalCount = externalNearby.Count,
-            UsedExternalFallback = usedExternalFallback,
-            RegisteredNearbyPharmacies = registeredNearby,
-            ExternalNearbyPharmacies = externalNearby,
-            MapMarkers = mapMarkers
-        };
+        return await searchService.GetLocationContextAsync(userId, request, cancellationToken);
     }
 
     public async Task<IReadOnlyList<NearbyMedicineResultDto>> SearchMedicinesAsync(
@@ -231,74 +175,7 @@ public class UserFeaturesService(
         UserMedicineSearchRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await GetTrackedUserAsync(userId, cancellationToken);
-        var (latitude, longitude) = await ResolveLocationAsync(
-            user,
-            request.Latitude,
-            request.Longitude,
-            cancellationToken);
-
-        var normalizedQuery = request.Query.Trim();
-
-        var inventoryItems = await context.InventoryItems
-            .AsNoTracking()
-            .Include(x => x.Medicine)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.AppUser)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.Ratings)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.WorkingHours)
-            .Where(x =>
-                x.IsAvailable &&
-                x.Quantity > 0 &&
-                x.PharmacyProfile.Latitude.HasValue &&
-                x.PharmacyProfile.Longitude.HasValue &&
-                x.PharmacyProfile.IsApproved &&
-                x.PharmacyProfile.AppUser.IsActive &&
-                (x.Medicine.Name.Contains(normalizedQuery) ||
-                 (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalizedQuery)) ||
-                 (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalizedQuery))))
-            .ToListAsync(cancellationToken);
-
-        var results = inventoryItems
-            .Select(x =>
-            {
-                var pharmacy = MapPharmacySummary(x.PharmacyProfile, latitude, longitude);
-                return new NearbyMedicineResultDto
-                {
-                    MedicineId = x.MedicineId,
-                    MedicineName = x.Medicine.Name,
-                    ScientificName = x.Medicine.ScientificName,
-                    Manufacturer = x.Medicine.Manufacturer,
-                    DosageForm = x.Medicine.DosageForm,
-                    Capacity = x.Medicine.Capacity,
-                    RequiresPrescription = x.Medicine.RequiresPrescription,
-                    QuantityAvailable = x.Quantity,
-                    SellingPrice = x.UnitPrice,
-                    Pharmacy = pharmacy
-                };
-            })
-            .Where(x => x.Pharmacy.DistanceMeters <= request.RadiusInMeters)
-            .OrderBy(x => x.Pharmacy.DistanceMeters)
-            .ThenByDescending(x => x.Pharmacy.IsOpenNow)
-            .ThenByDescending(x => x.Pharmacy.IsLocationVerified)
-            .ThenByDescending(x => x.Pharmacy.HasDeliveryService)
-            .ThenBy(x => x.MedicineName)
-            .Take(request.MaxResults)
-            .ToList();
-
-        await SaveSearchHistoryAsync(
-            userId,
-            SearchHistoryTypes.MedicineSearch,
-            normalizedQuery,
-            latitude,
-            longitude,
-            request.RadiusInMeters,
-            results.Count,
-            cancellationToken);
-
-        return results;
+        return await searchService.SearchMedicinesAsync(userId, request, cancellationToken);
     }
 
     public async Task<IReadOnlyList<UserPharmacySummaryDto>> GetNearestPharmaciesAsync(
@@ -306,26 +183,7 @@ public class UserFeaturesService(
         UserNearbyPharmaciesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await GetTrackedUserAsync(userId, cancellationToken);
-        var (latitude, longitude) = await ResolveLocationAsync(
-            user,
-            request.Latitude,
-            request.Longitude,
-            cancellationToken);
-
-        var results = await GetRegisteredNearbyInternalAsync(latitude, longitude, request.RadiusInMeters, request.Take, cancellationToken);
-
-        await SaveSearchHistoryAsync(
-            userId,
-            SearchHistoryTypes.NearestPharmacies,
-            "nearest pharmacies",
-            latitude,
-            longitude,
-            request.RadiusInMeters,
-            results.Count,
-            cancellationToken);
-
-        return results;
+        return await searchService.GetNearestPharmaciesAsync(userId, request, cancellationToken);
     }
 
     public async Task<UserPharmacyDetailsDto?> GetPharmacyDetailsAsync(
@@ -739,7 +597,9 @@ public class UserFeaturesService(
 
         if (!string.IsNullOrWhiteSpace(source))
         {
-            user.CurrentLocationSource = source.Trim();
+            user.CurrentLocationSource = UserLocationSources.NormalizeOrDefault(
+                source,
+                user.CurrentLocationSource ?? UserLocationSources.Unknown);
         }
         else if (string.IsNullOrWhiteSpace(user.CurrentLocationSource))
         {
@@ -1075,6 +935,12 @@ public class UserFeaturesService(
         return null;
     }
 }
+
+
+
+
+
+
 
 
 

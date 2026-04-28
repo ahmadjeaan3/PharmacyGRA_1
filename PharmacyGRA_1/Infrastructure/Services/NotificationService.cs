@@ -36,6 +36,7 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
         Guid userId,
         int take = 20,
         bool unreadOnly = false,
+        string? type = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedTake = take < 1 ? 20 : Math.Min(take, 100);
@@ -48,12 +49,45 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
             query = query.Where(x => !x.IsRead);
         }
 
+        if (!string.IsNullOrWhiteSpace(type))
+        {
+            var normalizedType = type.Trim();
+            query = query.Where(x => x.Type == normalizedType);
+        }
+
         var notifications = await query
             .OrderByDescending(x => x.CreatedAtUtc)
             .Take(normalizedTake)
             .ToListAsync(cancellationToken);
 
         return notifications.Select(MapNotification).ToList();
+    }
+
+    public async Task<NotificationSummaryDto> GetMySummaryAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var notifications = await context.Notifications
+            .AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .ToListAsync(cancellationToken);
+
+        return new NotificationSummaryDto
+        {
+            TotalCount = notifications.Count,
+            UnreadCount = notifications.Count(x => !x.IsRead),
+            ReadCount = notifications.Count(x => x.IsRead),
+            LatestCreatedAtUtc = notifications.OrderByDescending(x => x.CreatedAtUtc).Select(x => (DateTime?)x.CreatedAtUtc).FirstOrDefault(),
+            UnreadByType = notifications
+                .Where(x => !x.IsRead)
+                .GroupBy(x => x.Type)
+                .Select(x => new NotificationTypeCountDto
+                {
+                    Type = x.Key,
+                    Count = x.Count()
+                })
+                .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Type)
+                .ToList()
+        };
     }
 
     public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default) =>
