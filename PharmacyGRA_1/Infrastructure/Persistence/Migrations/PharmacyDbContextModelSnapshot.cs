@@ -992,38 +992,6 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("Pharmacies", (string)null);
                 });
 
-            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Prediction", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("GeneratedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("InputText")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("OutputText")
-                        .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("Predictions");
-                });
-
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Rating", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1098,34 +1066,6 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("SearchHistories");
-                });
-
-            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SystemLog", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Details")
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
-
-                    b.Property<string>("Level")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("Message")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("SystemLogs");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.UserMedicalProfile", b =>
@@ -1462,17 +1402,6 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("AppUser");
                 });
 
-            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Prediction", b =>
-                {
-                    b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "User")
-                        .WithMany("Predictions")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Rating", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", "PharmacyProfile")
@@ -1542,8 +1471,6 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("OrganizationProfile");
 
                     b.Navigation("PharmacyProfile");
-
-                    b.Navigation("Predictions");
 
                     b.Navigation("Ratings");
 

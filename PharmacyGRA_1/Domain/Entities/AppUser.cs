@@ -1,8 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using PharmacyProjectGRA.Domain.Constants;
-
 namespace PharmacyProjectGRA.Domain.Entities;
-
 public class AppUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
@@ -17,7 +15,6 @@ public class AppUser : IdentityUser<Guid>
     public OrganizationProfile? OrganizationProfile { get; set; }
     public UserMedicalProfile? MedicalProfile { get; set; }
     public ICollection<SearchHistory> SearchHistories { get; set; } = [];
-    public ICollection<Prediction> Predictions { get; set; } = [];
     public ICollection<Rating> Ratings { get; set; } = [];
     public ICollection<ChatSession> ChatSessions { get; set; } = [];
     public ICollection<MedicineRequest> MedicineRequests { get; set; } = [];
@@ -25,5 +22,3 @@ public class AppUser : IdentityUser<Guid>
     public ICollection<MedicineDonationOffer> DonationOffers { get; set; } = [];
     public ICollection<MedicineAssistanceRequest> AssistanceRequests { get; set; } = [];
 }
-
-

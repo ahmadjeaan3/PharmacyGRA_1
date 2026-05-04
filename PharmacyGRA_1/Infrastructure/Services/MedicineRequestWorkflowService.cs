@@ -133,7 +133,6 @@ internal static class MedicineRequestWorkflowService
             PharmacyLongitude = request.PharmacyProfile.Longitude,
             PharmacyGoogleMapsUrl = pharmacyGoogleMapsUrl,
             IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-            CurrentInventoryQuantity = inventoryItem?.Quantity ?? 0
         };
     }
 
@@ -193,7 +192,6 @@ internal static class MedicineRequestWorkflowService
             UserEmail = request.User.Email ?? string.Empty,
             PharmacyResponseNote = request.PharmacyResponseNote,
             IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-            CurrentInventoryQuantity = inventoryItem?.Quantity ?? 0,
             AllowedNextStatuses = MedicineRequestWorkflow.GetAllowedNextStatuses(request.Status)
         };
     }
@@ -220,3 +218,5 @@ internal static class MedicineRequestWorkflowService
             : $"{message} Note: {pharmacyResponseNote.Trim()}";
     }
 }
+
+

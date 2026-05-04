@@ -19,8 +19,6 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<WorkingHour> WorkingHours => Set<WorkingHour>();
     public DbSet<Rating> Ratings => Set<Rating>();
     public DbSet<SearchHistory> SearchHistories => Set<SearchHistory>();
-    public DbSet<Prediction> Predictions => Set<Prediction>();
-    public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<PharmacyLocationCache> PharmacyLocationCaches => Set<PharmacyLocationCache>();
@@ -303,23 +301,6 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        builder.Entity<Prediction>(entity =>
-        {
-            entity.Property(x => x.InputText).HasMaxLength(2000);
-            entity.Property(x => x.OutputText).HasMaxLength(4000);
-            entity.HasOne(x => x.User)
-                .WithMany(x => x.Predictions)
-                .HasForeignKey(x => x.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        builder.Entity<SystemLog>(entity =>
-        {
-            entity.Property(x => x.Level).HasMaxLength(50);
-            entity.Property(x => x.Message).HasMaxLength(2000);
-            entity.Property(x => x.Details).HasMaxLength(4000);
-        });
-
         builder.Entity<ChatSession>(entity =>
         {
             entity.Property(x => x.Title).HasMaxLength(200);
@@ -353,6 +334,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         });
     }
 }
+
 
 
 

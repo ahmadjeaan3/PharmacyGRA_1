@@ -129,7 +129,6 @@ public class SearchService(
                 DosageForm = x.Medicine.DosageForm,
                 Capacity = x.Medicine.Capacity,
                 RequiresPrescription = x.Medicine.RequiresPrescription,
-                QuantityAvailable = x.Quantity,
                 SellingPrice = x.UnitPrice,
                 Pharmacy = MapPharmacySummary(x.PharmacyProfile, latitude, longitude)
             })
@@ -430,4 +429,5 @@ public class SearchService(
         return null;
     }
 }
+
 

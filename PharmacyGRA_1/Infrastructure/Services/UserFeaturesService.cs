@@ -734,10 +734,9 @@ public class UserFeaturesService(
     }
     private static string? NormalizeOptionalText(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private static PharmacyInventoryItemDto MapInventoryItem(InventoryItem inventoryItem) =>
+    private static UserPharmacyMedicineDto MapInventoryItem(InventoryItem inventoryItem) =>
         new()
         {
-            InventoryItemId = inventoryItem.Id,
             MedicineId = inventoryItem.MedicineId,
             MedicineName = inventoryItem.Medicine.Name,
             ScientificName = inventoryItem.Medicine.ScientificName,
@@ -745,40 +744,8 @@ public class UserFeaturesService(
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
             SellingPrice = inventoryItem.UnitPrice,
-            Quantity = inventoryItem.Quantity,
-            IsAvailable = inventoryItem.IsAvailable,
-            ExpiryDateUtc = inventoryItem.ExpiryDateUtc,
-            LowStockThreshold = inventoryItem.LowStockThreshold,
-            LastRestockedAtUtc = inventoryItem.LastRestockedAtUtc,
-            StockStatus = GetStockStatus(inventoryItem),
-            DaysUntilExpiry = GetDaysUntilExpiry(inventoryItem.ExpiryDateUtc),
             RequiresPrescription = inventoryItem.Medicine.RequiresPrescription
         };
-
-    private static string GetStockStatus(InventoryItem inventoryItem)
-    {
-        if (!inventoryItem.IsAvailable || inventoryItem.Quantity <= 0)
-        {
-            return InventoryStockStatuses.OutOfStock;
-        }
-
-        if (inventoryItem.LowStockThreshold > 0 && inventoryItem.Quantity <= inventoryItem.LowStockThreshold)
-        {
-            return InventoryStockStatuses.LowStock;
-        }
-
-        return InventoryStockStatuses.InStock;
-    }
-
-    private static int? GetDaysUntilExpiry(DateTime? expiryDateUtc)
-    {
-        if (!expiryDateUtc.HasValue)
-        {
-            return null;
-        }
-
-        return (expiryDateUtc.Value.Date - DateTime.UtcNow.Date).Days;
-    }
 
     private static UserPharmacySummaryDto MapPharmacySummary(PharmacyProfile pharmacy, double? userLatitude, double? userLongitude)
     {
@@ -872,7 +839,6 @@ public class UserFeaturesService(
             PharmacyLongitude = request.PharmacyProfile.Longitude,
             PharmacyGoogleMapsUrl = BuildGoogleMapsUrl(request.PharmacyProfile.ExternalPlaceId, request.PharmacyProfile.Latitude, request.PharmacyProfile.Longitude),
             IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-            CurrentInventoryQuantity = inventoryItem?.Quantity ?? 0
         };
     }
 
@@ -935,6 +901,11 @@ public class UserFeaturesService(
         return null;
     }
 }
+
+
+
+
+
 
 
 

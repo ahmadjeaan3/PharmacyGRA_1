@@ -1,0 +1,12 @@
+.vs/
+bin/
+obj/
+artifacts/
+.dotnet_cli*/
+App_Data/Keys/
+*.log
+*.err.log
+*.out.log
+*.csproj.user
+API_List_Current.txt
+org-donation-test-result.json

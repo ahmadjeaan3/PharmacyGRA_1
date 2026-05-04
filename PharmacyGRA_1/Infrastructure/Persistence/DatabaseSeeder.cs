@@ -31,6 +31,7 @@ public static class DatabaseSeeder
         }
 
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
+        await ReferenceDataSeeder.SeedAsync(context, userManager, cancellationToken);
     }
 
     private static async Task EnsureAdminAccountAsync(UserManager<AppUser> userManager, AdminAccountOptions options)
@@ -342,6 +343,7 @@ public static class DatabaseSeeder
         await context.Database.ExecuteSqlRawAsync(normalizationSql, cancellationToken);
     }
 }
+
 
 
 

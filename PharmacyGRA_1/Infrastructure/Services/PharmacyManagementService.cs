@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
@@ -586,8 +586,9 @@ public class PharmacyManagementService(
         var availableMedicines = pharmacy.InventoryItems
             .Where(x => x.IsAvailable && x.Quantity > 0)
             .OrderBy(x => x.Medicine.Name)
-            .Select(MapInventoryItem)
+            .Select(MapUserVisibleInventoryItem)
             .ToList();
+
 
         return new UserPharmacyDetailsDto
         {
@@ -699,6 +700,19 @@ public class PharmacyManagementService(
             OpenTime = workingHour.OpenTime,
             CloseTime = workingHour.CloseTime,
             IsClosed = workingHour.IsClosed
+        };
+
+    private static UserPharmacyMedicineDto MapUserVisibleInventoryItem(InventoryItem inventoryItem) =>
+        new()
+        {
+            MedicineId = inventoryItem.MedicineId,
+            MedicineName = inventoryItem.Medicine.Name,
+            ScientificName = inventoryItem.Medicine.ScientificName,
+            Manufacturer = inventoryItem.Medicine.Manufacturer,
+            DosageForm = inventoryItem.Medicine.DosageForm,
+            Capacity = inventoryItem.Medicine.Capacity,
+            SellingPrice = inventoryItem.UnitPrice,
+            RequiresPrescription = inventoryItem.Medicine.RequiresPrescription
         };
 
     private static PharmacyInventoryItemDto MapInventoryItem(InventoryItem inventoryItem) =>
@@ -861,6 +875,9 @@ public class PharmacyManagementService(
             ? null
             : $"https://www.google.com/maps/place/?q=place_id:{placeId}";
 }
+
+
+
 
 
 
