@@ -4,10 +4,12 @@ using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using System.Threading.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
 using PharmacyProjectGRA.Application.Abstractions.Chat;
@@ -49,7 +51,15 @@ public static class DependencyInjectionExtensions
             .Validate(options => !options.SecretKey.Contains("ChangeThis", StringComparison.OrdinalIgnoreCase), "Jwt:SecretKey must not use the sample value.")
             .Validate(options => options.ExpiryInMinutes is > 0 and <= 1440, "Jwt:ExpiryInMinutes must be between 1 and 1440.")
             .ValidateOnStart();
-        services.Configure<GooglePlacesOptions>(configuration.GetSection(GooglePlacesOptions.SectionName));
+        services.AddOptions<GooglePlacesOptions>()
+            .Bind(configuration.GetSection(GooglePlacesOptions.SectionName))
+            .Validate(
+                options => Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme == Uri.UriSchemeHttps,
+                "GooglePlaces:BaseUrl must be an absolute HTTPS URL.")
+            .Validate(options => options.DefaultRadius is > 0 and <= 50000, "GooglePlaces:DefaultRadius must be between 1 and 50000.")
+            .Validate(options => !string.Equals(options.ApiKey, "your-google-places-key", StringComparison.OrdinalIgnoreCase),
+                "GooglePlaces:ApiKey must not use the sample value.")
+            .ValidateOnStart();
         services.AddOptions<AdminAccountOptions>()
             .Bind(configuration.GetSection(AdminAccountOptions.SectionName))
             .Validate(options => !options.Enabled ||
@@ -135,6 +145,21 @@ public static class DependencyInjectionExtensions
             });
         });
 
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("GooglePlaces", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
+        });
+
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddControllers();
@@ -145,7 +170,7 @@ public static class DependencyInjectionExtensions
         {
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
-        });
+        }).RemoveAllLoggers();
 
         services.AddSwaggerGen(options =>
         {

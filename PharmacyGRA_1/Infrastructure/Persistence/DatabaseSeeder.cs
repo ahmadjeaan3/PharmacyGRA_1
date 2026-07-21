@@ -19,6 +19,7 @@ public static class DatabaseSeeder
         var adminAccountOptions = scope.ServiceProvider.GetRequiredService<IOptions<AdminAccountOptions>>().Value;
         await context.Database.MigrateAsync(cancellationToken);
         await EnsurePharmacyLocationCacheTableAsync(context, cancellationToken);
+        await RemoveLeakedGoogleApiKeysFromCacheAsync(context, cancellationToken);
         await EnsureUserFeaturesSchemaAsync(context, cancellationToken);
 
         foreach (var role in ApplicationRoles.All)
@@ -150,6 +151,20 @@ public static class DatabaseSeeder
                 );
                 CREATE UNIQUE INDEX [IX_PharmacyLocationCaches_PlaceId] ON [dbo].[PharmacyLocationCaches]([PlaceId]);
             END
+            """;
+
+        await context.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+    }
+
+    private static async Task RemoveLeakedGoogleApiKeysFromCacheAsync(
+        PharmacyDbContext context,
+        CancellationToken cancellationToken)
+    {
+        const string sql = """
+            UPDATE [dbo].[PharmacyLocationCaches]
+            SET [PhotoUrl] = NULL
+            WHERE [PhotoUrl] LIKE '%maps.googleapis.com%'
+              AND [PhotoUrl] LIKE '%key=%';
             """;
 
         await context.Database.ExecuteSqlRawAsync(sql, cancellationToken);

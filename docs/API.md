@@ -1,111 +1,37 @@
-# مرجع PharmacyProjectGRA API
+# مرجع ربط Frontend
 
-المسار الأساسي هو `/api`. استخدم Swagger في `/swagger` للحصول على نماذج الطلب والاستجابة وقواعد التحقق المولدة من النسخة الحالية.
+المسار الأساسي المحلي هو:
 
-أرسل JWT بالشكل التالي للمسارات المحمية:
-
-```http
-Authorization: Bearer <token>
+```text
+http://localhost:5030/api
 ```
 
-## المصادقة `/api/auth`
+Swagger في بيئة Development هو المصدر الدقيق لنماذج الطلب والاستجابة:
 
-| Method | Route | الوصف |
-|---|---|---|
-| POST | `/register/user` | تسجيل مستخدم |
-| POST | `/register/pharmacy` | تسجيل صيدلية بانتظار الاعتماد |
-| POST | `/register/organization` | تسجيل منظمة بانتظار الاعتماد |
-| POST | `/login` | تسجيل الدخول وإرجاع JWT |
+```text
+http://localhost:5030/swagger
+```
 
-## المستخدم `/api/users` — دور User
+بعد تسجيل الدخول خزّن `accessToken` و`expiresAtUtc` وبيانات `user`، وأرسل التوكن إلى المسارات المحمية:
 
-| Method | Route | الوصف |
-|---|---|---|
-| GET | `/me` | الملف الشخصي |
-| GET/PUT | `/me/medical-profile` | قراءة أو تحديث الملف الطبي |
-| GET | `/me/health-card` | البطاقة الصحية |
-| GET | `/me/dashboard` | لوحة المستخدم |
-| PUT | `/me/location` | تحديث الموقع |
-| GET | `/me/location-context` | سياق الموقع المحفوظ أو المرسل |
-| POST | `/me/search-medicines` | البحث عن دواء في الصيدليات القريبة |
-| GET | `/me/nearest-pharmacies` | أقرب الصيدليات |
-| GET | `/me/pharmacies/{pharmacyId}` | تفاصيل صيدلية مسجلة |
-| POST | `/me/pharmacies/{pharmacyId}/medicine-requests` | طلب دواء |
-| GET | `/me/medicine-requests` | قائمة طلبات المستخدم |
-| GET | `/me/medicine-requests/{requestId}` | تفاصيل طلب |
-| POST | `/me/medicine-requests/{requestId}/cancel` | إلغاء طلب معلق |
-| POST | `/me/pharmacies/{pharmacyId}/rating` | تقييم صيدلية |
-| GET | `/me/search-history` | سجل البحث |
+```http
+Authorization: Bearer <accessToken>
+```
 
-## الصيدلية `/api/pharmacy` — دور Pharmacy
+لا ترسل مفتاح Google Places إلى Frontend. الحقل `photoUrl` القادم من نتائج Google يشير إلى Backend proxy، ولذلك استخدمه نسبةً إلى أصل الـAPI إذا كان رابطًا يبدأ بـ `/`.
 
-| Method | Route | الوصف |
-|---|---|---|
-| GET | `/me/dashboard` | لوحة الصيدلية والتنبيهات |
-| GET | `/me` | ملف الصيدلية |
-| PUT | `/me/profile` | تحديث الملف |
-| PUT | `/me/location` | تحديث الموقع يدويًا |
-| GET | `/me/location/candidates` | مرشحو Google Places |
-| POST | `/me/location/link` | ربط مكان خارجي |
-| GET | `/me/open-status` | حالة الفتح الحالية |
-| GET/PUT | `/me/working-hours` | قراءة أو استبدال ساعات العمل |
-| GET/POST | `/me/medicines` | قراءة المخزون أو إضافة عنصر |
-| PUT/DELETE | `/me/medicines/{inventoryItemId}` | تعديل أو حذف عنصر مخزون |
-| GET | `/me/requests` | طلبات الأدوية الواردة |
-| GET | `/me/requests/{requestId}` | تفاصيل طلب وارد |
-| PUT | `/me/requests/{requestId}/response` | متوفر/غير متوفر وبديل اختياري |
-| GET | `/catalog/medicines` | البحث في دليل الأدوية |
+الأدوار هي `User` و`Pharmacy` و`Organization` و`Admin`. الصيدلية والمنظمة تحتاجان اعتماد المدير قبل استخدام الوظائف المقيدة. تعامل الواجهة مع `401` بتسجيل الخروج، ومع `403` كرفض صلاحية، ومع Problem Details لإظهار رسالة آمنة وربط الخطأ بواسطة `traceId`.
 
-## محدد الصيدليات `/api/pharmacies`
+المجموعات الأساسية:
 
-| Method | Route | الحماية/الوصف |
-|---|---|---|
-| GET | `/registered/nearby` | الصيدليات المسجلة القريبة |
-| GET | `/registered/{pharmacyId}` | تفاصيل صيدلية مسجلة |
-| GET | `/nearby` | نتائج Google أو cache |
-| POST | `/search` | بحث خارجي مفصل |
-| GET | `/closest` | أقرب الصيدليات المسجلة |
-| GET | `/external/closest` | أقرب نتائج خارجية |
-| GET | `/details/{placeId}` | تفاصيل مكان خارجي |
-| POST | `/cache/clear` | Admin فقط؛ تنظيف النتائج القديمة |
-| GET | `/health` | فحص صحة خدمة الـAPI |
+- `/api/auth`: التسجيل وتسجيل الدخول.
+- `/api/users`: ملف المستخدم والبحث والطلبات والتقييمات.
+- `/api/pharmacy`: ملف الصيدلية والمخزون وساعات العمل والطلبات.
+- `/api/organization`: التحقق والحملات والتبرعات والمساعدة.
+- `/api/admin`: الاعتمادات ولوحة الإدارة.
+- `/api/pharmacies`: البحث المحلي والخارجي والتفاصيل والصور.
+- `/api/medicines`: كتالوج الأدوية.
+- `/api/notifications`: الإشعارات.
+- `/api/chat`: جلسات المساعد النصي.
 
-## دليل الأدوية `/api/medicines`
-
-| Method | Route | الوصف |
-|---|---|---|
-| GET | `/` | قائمة الأدوية مع الاستعلام والصفحات |
-| GET | `/{id}` | دواء محدد |
-| POST | `/` | إنشاء دواء؛ Admin فقط |
-
-## التبرعات `/api/donations` — دور User
-
-| Method | Route | الوصف |
-|---|---|---|
-| POST | `/offers` | تقديم عرض تبرع |
-| GET | `/my/offers` | عروض المستخدم |
-| POST | `/assistance-requests` | طلب مساعدة دوائية |
-| GET | `/my/assistance-requests` | طلبات مساعدة المستخدم |
-
-## المنظمة `/api/organization` — دور Organization
-
-تشمل `/me` و`/me/dashboard` و`/me/profile`، حالة التحقق ورفع/تنزيل وثائقه، إدارة `/me/campaigns`، مراجعة `/me/donation-offers`، وإدارة `/me/assistance-requests`.
-
-المسارات العامة `/api/organizations` تعرض المنظمات المعتمدة، تفاصيل منظمة، والحملات النشطة.
-
-## الإدارة `/api/admin` — دور Admin
-
-تشمل لوحة الإدارة، الصيدليات والمنظمات المعلقة، تحديث الموافقات، قراءة ومراجعة تحقق المنظمة، وتنزيل وثائق التحقق.
-
-## المحادثة `/api/chat` — دور User
-
-إدارة الجلسات عبر `/sessions`، قراءة جلسة، إرسال رسالة عبر `/sessions/{id}/messages` وإنهاء الجلسة عبر `/sessions/{id}/end`.
-
-## الإشعارات `/api/notifications`
-
-قراءة إشعارات الحساب وملخصها وعدد غير المقروء، تعليم إشعار واحد كمقروء أو تعليم الكل.
-
-## الأخطاء
-
-الأخطاء المركزية تستخدم `application/problem+json` وتتضمن `status` و`title` و`traceId`. لا تعرض استثناءات الخادم الداخلية في الإنتاج. أخطاء التحقق من FluentValidation تُرجع HTTP 400، وغياب/رفض المصادقة يرجع 401/403.
-
+استخدم ملف Swagger لتوليد عميل TypeScript بدل نسخ DTOs يدويًا.

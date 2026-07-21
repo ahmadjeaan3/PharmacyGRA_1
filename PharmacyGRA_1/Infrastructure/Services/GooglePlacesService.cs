@@ -36,6 +36,7 @@ public class GooglePlacesService(
         PharmacyLocationSearchRequest request,
         CancellationToken cancellationToken = default)
     {
+        EnsureApiKeyConfigured();
         var places = await SearchNearbyPlacesAsync(request, cancellationToken);
         var results = new List<PharmacyLocationResponse>();
 
@@ -66,6 +67,8 @@ public class GooglePlacesService(
         string placeId,
         CancellationToken cancellationToken = default)
     {
+        EnsureApiKeyConfigured();
+
         try
         {
             var detailsUrl =
@@ -111,7 +114,7 @@ public class GooglePlacesService(
                 if (!string.IsNullOrWhiteSpace(photoReference))
                 {
                     pharmacy.PhotoUrl =
-                        $"https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference={photoReference}&key={_options.ApiKey}";
+                        $"/api/pharmacies/photo?reference={Uri.EscapeDataString(photoReference)}";
                 }
             }
 
@@ -124,12 +127,44 @@ public class GooglePlacesService(
         }
     }
 
+    public async Task<GooglePlacePhotoResponse?> GetPhotoAsync(
+        string photoReference,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureApiKeyConfigured();
+
+        if (string.IsNullOrWhiteSpace(photoReference))
+        {
+            return null;
+        }
+
+        var photoUrl =
+            $"https://maps.googleapis.com/maps/api/place/photo?maxwidth=800" +
+            $"&photo_reference={Uri.EscapeDataString(photoReference)}" +
+            $"&key={Uri.EscapeDataString(_options.ApiKey)}";
+
+        using var response = await httpClient.GetAsync(photoUrl, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning("Google Places photo request failed with status {StatusCode}", response.StatusCode);
+            return null;
+        }
+
+        var content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return new GooglePlacePhotoResponse(content, contentType);
+    }
+
     private async Task<List<GooglePlaceModel>> SearchNearbyPlacesAsync(
         PharmacyLocationSearchRequest request,
         CancellationToken cancellationToken)
     {
         var url = BuildNearbySearchUrl(request);
-        logger.LogInformation("Searching Google Places with URL: {Url}", url);
+        logger.LogInformation(
+            "Searching Google Places near {Latitude}, {Longitude} within {Radius} meters",
+            request.Latitude,
+            request.Longitude,
+            request.Radius);
 
         using var response = await httpClient.GetAsync(url, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -167,5 +202,13 @@ public class GooglePlacesService(
         }
 
         return url;
+    }
+
+    private void EnsureApiKeyConfigured()
+    {
+        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        {
+            throw new InvalidOperationException("Google Places is not configured on the server.");
+        }
     }
 }

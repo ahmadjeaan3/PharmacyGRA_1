@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Locations;
@@ -44,6 +45,7 @@ public class PharmaciesController(
     }
 
     [HttpGet("nearby")]
+    [EnableRateLimiting("GooglePlaces")]
     public async Task<IActionResult> GetNearby(
         [FromQuery] double lat,
         [FromQuery] double lng,
@@ -79,6 +81,7 @@ public class PharmaciesController(
     }
 
     [HttpPost("search")]
+    [EnableRateLimiting("GooglePlaces")]
     public async Task<IActionResult> Search(
         [FromBody] PharmacyLocationSearchRequest request,
         CancellationToken cancellationToken)
@@ -119,6 +122,7 @@ public class PharmaciesController(
     }
 
     [HttpGet("external/closest")]
+    [EnableRateLimiting("GooglePlaces")]
     public async Task<IActionResult> GetClosestExternal(
         [FromQuery] double lat,
         [FromQuery] double lng,
@@ -154,10 +158,22 @@ public class PharmaciesController(
     }
 
     [HttpGet("details/{placeId}")]
+    [EnableRateLimiting("GooglePlaces")]
     public async Task<IActionResult> GetDetails(string placeId, CancellationToken cancellationToken)
     {
         var details = await googlePlacesService.GetPlaceDetailsAsync(placeId, cancellationToken);
         return details is null ? NotFound() : Ok(details);
+    }
+
+    [HttpGet("photo")]
+    [EnableRateLimiting("GooglePlaces")]
+    [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Client)]
+    public async Task<IActionResult> GetPhoto(
+        [FromQuery] string reference,
+        CancellationToken cancellationToken)
+    {
+        var photo = await googlePlacesService.GetPhotoAsync(reference, cancellationToken);
+        return photo is null ? NotFound() : File(photo.Content, photo.ContentType);
     }
 
     [HttpPost("cache/clear")]

@@ -17,4 +17,8 @@ public interface IGooglePlacesService
     Task<PharmacyLocationResponse?> GetPlaceDetailsAsync(
         string placeId,
         CancellationToken cancellationToken = default);
+
+    Task<GooglePlacePhotoResponse?> GetPhotoAsync(
+        string photoReference,
+        CancellationToken cancellationToken = default);
 }
