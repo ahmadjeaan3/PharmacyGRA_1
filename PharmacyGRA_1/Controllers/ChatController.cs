@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Chat;
 using PharmacyProjectGRA.Application.DTOs.Chat;
+using PharmacyProjectGRA.Domain.Constants;
 
 namespace PharmacyProjectGRA.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = ApplicationRoles.User)]
 public class ChatController(IChatBotService chatBotService) : ControllerBase
 {
     [HttpGet("sessions")]

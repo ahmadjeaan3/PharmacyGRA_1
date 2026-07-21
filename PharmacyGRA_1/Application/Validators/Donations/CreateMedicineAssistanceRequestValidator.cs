@@ -1,6 +1,7 @@
 using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Donations;
 namespace PharmacyProjectGRA.Application.Validators.Donations;
+
 public class CreateMedicineAssistanceRequestValidator : AbstractValidator<CreateMedicineAssistanceRequest>
 {
     public CreateMedicineAssistanceRequestValidator()

@@ -1,6 +1,7 @@
 using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Auth;
 namespace PharmacyProjectGRA.Application.Validators.Auth;
+
 public class RegisterOrganizationRequestValidator : AbstractValidator<RegisterOrganizationRequest>
 {
     public RegisterOrganizationRequestValidator()

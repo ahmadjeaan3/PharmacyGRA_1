@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using PharmacyProjectGRA.Domain.Constants;
 namespace PharmacyProjectGRA.Domain.Entities;
+
 public class AppUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;

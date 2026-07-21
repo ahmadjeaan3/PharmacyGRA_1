@@ -28,6 +28,7 @@ using PharmacyProjectGRA.Infrastructure.Options;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 using PharmacyProjectGRA.Infrastructure.Repositories;
 using PharmacyProjectGRA.Infrastructure.Services;
+using PharmacyProjectGRA.Api.Infrastructure;
 
 namespace PharmacyProjectGRA.Api.Extensions;
 
@@ -40,12 +41,23 @@ public static class DependencyInjectionExtensions
         var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
             ?? ["http://localhost:3000", "http://127.0.0.1:3000"];
 
-        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Issuer), "Jwt:Issuer is required.")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Audience), "Jwt:Audience is required.")
+            .Validate(options => options.SecretKey.Length >= 32, "Jwt:SecretKey must contain at least 32 characters.")
+            .Validate(options => !options.SecretKey.Contains("ChangeThis", StringComparison.OrdinalIgnoreCase), "Jwt:SecretKey must not use the sample value.")
+            .Validate(options => options.ExpiryInMinutes is > 0 and <= 1440, "Jwt:ExpiryInMinutes must be between 1 and 1440.")
+            .ValidateOnStart();
         services.Configure<GooglePlacesOptions>(configuration.GetSection(GooglePlacesOptions.SectionName));
-        services.Configure<AdminAccountOptions>(configuration.GetSection(AdminAccountOptions.SectionName));
-        var jwtOptions = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
-            ?? throw new InvalidOperationException("Jwt configuration is missing.");
-
+        services.AddOptions<AdminAccountOptions>()
+            .Bind(configuration.GetSection(AdminAccountOptions.SectionName))
+            .Validate(options => !options.Enabled ||
+                (!string.IsNullOrWhiteSpace(options.FullName) &&
+                 !string.IsNullOrWhiteSpace(options.Email) &&
+                 !string.IsNullOrWhiteSpace(options.Password)),
+                "AdminAccount fields are required when admin seeding is enabled.")
+            .ValidateOnStart();
         var keysDirectory = Path.Combine(environment.ContentRootPath, "App_Data", "Keys");
         Directory.CreateDirectory(keysDirectory);
 
@@ -87,15 +99,21 @@ public static class DependencyInjectionExtensions
             {
                 options.RequireHttpsMetadata = false;
                 options.SaveToken = true;
+            });
+
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<Microsoft.Extensions.Options.IOptions<JwtOptions>>((options, configuredJwt) =>
+            {
+                var jwt = configuredJwt.Value;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
                     ValidateAudience = true,
                     ValidateIssuerSigningKey = true,
                     ValidateLifetime = true,
-                    ValidIssuer = jwtOptions.Issuer,
-                    ValidAudience = jwtOptions.Audience,
-                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey)),
+                    ValidIssuer = jwt.Issuer,
+                    ValidAudience = jwt.Audience,
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SecretKey)),
                     ClockSkew = TimeSpan.Zero
                 };
             });
@@ -117,6 +135,8 @@ public static class DependencyInjectionExtensions
             });
         });
 
+        services.AddProblemDetails();
+        services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddControllers();
         services.AddEndpointsApiExplorer();
         services.AddFluentValidationAutoValidation();
@@ -180,6 +200,12 @@ public static class DependencyInjectionExtensions
 
     public static async Task InitialiseDatabaseAsync(this IServiceProvider serviceProvider, CancellationToken cancellationToken = default)
     {
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+        if (!configuration.GetValue("Database:InitializeOnStartup", true))
+        {
+            return;
+        }
+
         await DatabaseSeeder.SeedAsync(serviceProvider, cancellationToken);
     }
 }

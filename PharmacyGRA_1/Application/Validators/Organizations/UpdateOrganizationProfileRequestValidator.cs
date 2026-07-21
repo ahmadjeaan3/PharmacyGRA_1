@@ -1,6 +1,7 @@
 using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Organizations;
 namespace PharmacyProjectGRA.Application.Validators.Organizations;
+
 public class UpdateOrganizationProfileRequestValidator : AbstractValidator<UpdateOrganizationProfileRequest>
 {
     public UpdateOrganizationProfileRequestValidator()

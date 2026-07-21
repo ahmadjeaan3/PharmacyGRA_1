@@ -1,14 +1,15 @@
 @PharmacyProjectGRA_Api_HostAddress = http://localhost:5030
 
-POST {{PharmacyProjectGRA_Api_HostAddress}}/api/auth/bootstrap-admin
+GET {{PharmacyProjectGRA_Api_HostAddress}}/api/pharmacies/health
+
+###
+
+POST {{PharmacyProjectGRA_Api_HostAddress}}/api/auth/login
 Content-Type: application/json
 
 {
-  "fullName": "Your Admin Name",
   "email": "admin@example.com",
-  "password": "Admin@12345",
-  "confirmPassword": "Admin@12345",
-  "phoneNumber": "0999999999"
+  "password": "replace-with-local-secret"
 }
 
 ###

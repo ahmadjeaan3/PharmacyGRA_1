@@ -1,6 +1,7 @@
 ﻿using PharmacyProjectGRA.Application.DTOs.Admin;
 using PharmacyProjectGRA.Application.DTOs.Organizations;
 namespace PharmacyProjectGRA.Application.Abstractions.Admin;
+
 public interface IAdminManagementService
 {
     Task<IReadOnlyList<AdminPharmacyDto>> GetPendingPharmaciesAsync(CancellationToken cancellationToken = default);

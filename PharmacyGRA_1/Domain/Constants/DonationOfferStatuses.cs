@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Domain.Constants;
+
 public static class DonationOfferStatuses
 {
     public const string PendingReview = "PendingReview";

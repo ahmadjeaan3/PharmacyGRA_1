@@ -1,5 +1,6 @@
 ﻿using PharmacyProjectGRA.Application.DTOs.Organizations;
 namespace PharmacyProjectGRA.Application.Abstractions.Organizations;
+
 public interface IOrganizationManagementService
 {
     Task<OrganizationDashboardDto> GetMyOrganizationAsync(Guid userId, CancellationToken cancellationToken = default);

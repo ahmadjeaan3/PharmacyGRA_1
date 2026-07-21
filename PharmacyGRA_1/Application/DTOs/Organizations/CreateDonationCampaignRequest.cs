@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Organizations;
+
 public class CreateDonationCampaignRequest
 {
     public string Title { get; set; } = string.Empty;

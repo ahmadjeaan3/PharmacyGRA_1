@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Domain.Constants;
+
 public static class MedicineAssistanceRequestStatuses
 {
     public const string Open = "Open";

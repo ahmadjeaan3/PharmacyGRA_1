@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Domain.Constants;
+
 public static class NotificationTypes
 {
     public const string MedicineRequestCreated = "MedicineRequestCreated";

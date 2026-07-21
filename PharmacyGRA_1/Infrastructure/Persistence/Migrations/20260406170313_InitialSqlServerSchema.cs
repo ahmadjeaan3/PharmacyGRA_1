@@ -220,28 +220,28 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "PharmacyProfiles",
+                name: "Pharmacies",
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    AppUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PharmacyName = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    LicenseNumber = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     City = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     Area = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     Address = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
-                    PhoneNumber = table.Column<string>(type: "nvarchar(30)", maxLength: 30, nullable: false),
-                    Latitude = table.Column<decimal>(type: "decimal(18,2)", nullable: true),
-                    Longitude = table.Column<decimal>(type: "decimal(18,2)", nullable: true),
-                    IsVerified = table.Column<bool>(type: "bit", nullable: false),
-                    AverageRating = table.Column<decimal>(type: "decimal(5,2)", nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Latitude = table.Column<double>(type: "float", nullable: true),
+                    Longitude = table.Column<double>(type: "float", nullable: true),
+                    IsApproved = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_PharmacyProfiles", x => x.Id);
+                    table.PrimaryKey("PK_Pharmacies", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_PharmacyProfiles_AspNetUsers_AppUserId",
-                        column: x => x.AppUserId,
+                        name: "FK_Pharmacies_AspNetUsers_UserId",
+                        column: x => x.UserId,
                         principalTable: "AspNetUsers",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
@@ -319,10 +319,10 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PharmacyProfileId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     MedicineId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Quantity = table.Column<int>(type: "int", nullable: false),
-                    UnitPrice = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    QuantityAvailable = table.Column<int>(type: "int", nullable: false),
+                    SellingPrice = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
                     IsAvailable = table.Column<bool>(type: "bit", nullable: false),
-                    ExpiryDateUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ExpiryDate = table.Column<DateTime>(type: "date", nullable: true),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
                 },
                 constraints: table =>
@@ -335,9 +335,9 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_InventoryItems_PharmacyProfiles_PharmacyProfileId",
+                        name: "FK_InventoryItems_Pharmacies_PharmacyProfileId",
                         column: x => x.PharmacyProfileId,
-                        principalTable: "PharmacyProfiles",
+                        principalTable: "Pharmacies",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
@@ -363,9 +363,9 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
-                        name: "FK_Ratings_PharmacyProfiles_PharmacyProfileId",
+                        name: "FK_Ratings_Pharmacies_PharmacyProfileId",
                         column: x => x.PharmacyProfileId,
-                        principalTable: "PharmacyProfiles",
+                        principalTable: "Pharmacies",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
@@ -377,8 +377,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PharmacyProfileId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     DayOfWeek = table.Column<int>(type: "int", nullable: false),
-                    OpenTime = table.Column<TimeSpan>(type: "time", nullable: true),
-                    CloseTime = table.Column<TimeSpan>(type: "time", nullable: true),
+                    OpenAt = table.Column<TimeSpan>(type: "time", nullable: true),
+                    CloseAt = table.Column<TimeSpan>(type: "time", nullable: true),
                     IsClosed = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
                 },
@@ -386,9 +386,9 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                 {
                     table.PrimaryKey("PK_WorkingHours", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_WorkingHours_PharmacyProfiles_PharmacyProfileId",
+                        name: "FK_WorkingHours_Pharmacies_PharmacyProfileId",
                         column: x => x.PharmacyProfileId,
-                        principalTable: "PharmacyProfiles",
+                        principalTable: "Pharmacies",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
@@ -459,9 +459,9 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                 column: "Name");
 
             migrationBuilder.CreateIndex(
-                name: "IX_PharmacyProfiles_AppUserId",
-                table: "PharmacyProfiles",
-                column: "AppUserId",
+                name: "IX_Pharmacies_UserId",
+                table: "Pharmacies",
+                column: "UserId",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -540,7 +540,7 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                 name: "Medicines");
 
             migrationBuilder.DropTable(
-                name: "PharmacyProfiles");
+                name: "Pharmacies");
 
             migrationBuilder.DropTable(
                 name: "AspNetUsers");

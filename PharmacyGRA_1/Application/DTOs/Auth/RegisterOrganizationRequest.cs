@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Auth;
+
 public class RegisterOrganizationRequest
 {
     public string FullName { get; set; } = string.Empty;

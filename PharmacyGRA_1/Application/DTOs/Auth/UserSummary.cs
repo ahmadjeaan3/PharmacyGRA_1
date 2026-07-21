@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Auth;
+
 public class UserSummary
 {
     public Guid UserId { get; set; }

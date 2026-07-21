@@ -1,6 +1,7 @@
 using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Domain.Constants;
 namespace PharmacyProjectGRA.Domain.Entities;
+
 public class DonationCampaign : BaseEntity
 {
     public Guid OrganizationProfileId { get; set; }

@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Organizations;
+
 public class UpdateOrganizationProfileRequest
 {
     public string OrganizationName { get; set; } = string.Empty;

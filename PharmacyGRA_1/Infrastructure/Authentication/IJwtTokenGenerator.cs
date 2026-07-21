@@ -1,6 +1,7 @@
 using PharmacyProjectGRA.Application.DTOs.Auth;
 using PharmacyProjectGRA.Domain.Entities;
 namespace PharmacyProjectGRA.Infrastructure.Authentication;
+
 public interface IJwtTokenGenerator
 {
     Task<AuthResponse> GenerateAsync(

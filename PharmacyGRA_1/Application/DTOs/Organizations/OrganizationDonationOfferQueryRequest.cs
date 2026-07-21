@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Organizations;
+
 public class OrganizationDonationOfferQueryRequest
 {
     public string? Status { get; set; }

@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.DTOs.Users;
+using PharmacyProjectGRA.Domain.Constants;
 
 namespace PharmacyProjectGRA.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = ApplicationRoles.User)]
 public class UsersController(IUserFeaturesService userFeaturesService) : ControllerBase
 {
     [HttpGet("me")]

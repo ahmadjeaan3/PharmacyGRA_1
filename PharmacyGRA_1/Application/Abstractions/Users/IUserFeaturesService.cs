@@ -1,5 +1,6 @@
 using PharmacyProjectGRA.Application.DTOs.Users;
 namespace PharmacyProjectGRA.Application.Abstractions.Users;
+
 public interface IUserFeaturesService
 {
     Task<UserProfileDto> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default);

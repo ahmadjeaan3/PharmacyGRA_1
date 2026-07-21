@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Locations;
+using PharmacyProjectGRA.Domain.Constants;
 
 namespace PharmacyProjectGRA.Api.Controllers;
 
@@ -72,7 +74,7 @@ public class PharmaciesController(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to get nearby pharmacies");
-            return StatusCode(500, new { error = "Failed to get nearby pharmacies", message = ex.Message });
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The pharmacy location provider is currently unavailable." });
         }
     }
 
@@ -95,7 +97,7 @@ public class PharmaciesController(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to search pharmacies");
-            return StatusCode(500, new { error = "Failed to search pharmacies", message = ex.Message });
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The pharmacy location provider is currently unavailable." });
         }
     }
 
@@ -147,7 +149,7 @@ public class PharmaciesController(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to get closest external pharmacies");
-            return StatusCode(500, new { error = "Failed to get closest external pharmacies", message = ex.Message });
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "The pharmacy location provider is currently unavailable." });
         }
     }
 
@@ -159,6 +161,7 @@ public class PharmaciesController(
     }
 
     [HttpPost("cache/clear")]
+    [Authorize(Roles = ApplicationRoles.Admin)]
     public async Task<IActionResult> ClearCache([FromQuery] int hours = 24, CancellationToken cancellationToken = default)
     {
         await cacheService.ClearOldCacheAsync(TimeSpan.FromHours(hours), cancellationToken);

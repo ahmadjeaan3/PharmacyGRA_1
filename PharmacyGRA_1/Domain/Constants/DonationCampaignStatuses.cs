@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Domain.Constants;
+
 public static class DonationCampaignStatuses
 {
     public const string Draft = "Draft";

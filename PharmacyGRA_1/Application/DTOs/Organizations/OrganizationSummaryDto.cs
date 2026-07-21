@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Organizations;
+
 public class OrganizationSummaryDto
 {
     public Guid OrganizationId { get; set; }

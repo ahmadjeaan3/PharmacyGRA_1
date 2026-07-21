@@ -2,6 +2,7 @@ using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Organizations;
 using PharmacyProjectGRA.Domain.Constants;
 namespace PharmacyProjectGRA.Application.Validators.Organizations;
+
 public class OrganizationDonationOfferQueryRequestValidator : AbstractValidator<OrganizationDonationOfferQueryRequest>
 {
     public OrganizationDonationOfferQueryRequestValidator()

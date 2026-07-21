@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
 using PharmacyProjectGRA.Application.DTOs.Auth;
 namespace PharmacyProjectGRA.Api.Controllers;
+
 [ApiController]
 [Route("api/[controller]")]
 public class AuthController(IAuthService authService) : ControllerBase

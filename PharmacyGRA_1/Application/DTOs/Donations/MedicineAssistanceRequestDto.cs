@@ -1,4 +1,5 @@
 namespace PharmacyProjectGRA.Application.DTOs.Donations;
+
 public class MedicineAssistanceRequestDto
 {
     public Guid RequestId { get; set; }

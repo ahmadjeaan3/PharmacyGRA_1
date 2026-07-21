@@ -5,4 +5,7 @@
     <Project Path="PharmacyGRA_1/Domain/PharmacyProjectGRA.Domain.csproj" />
     <Project Path="PharmacyGRA_1/Infrastructure/PharmacyProjectGRA.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/PharmacyProjectGRA.Tests/PharmacyProjectGRA.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -17,7 +17,6 @@ public static class DatabaseSeeder
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var adminAccountOptions = scope.ServiceProvider.GetRequiredService<IOptions<AdminAccountOptions>>().Value;
-
         await context.Database.MigrateAsync(cancellationToken);
         await EnsurePharmacyLocationCacheTableAsync(context, cancellationToken);
         await EnsureUserFeaturesSchemaAsync(context, cancellationToken);
@@ -31,7 +30,6 @@ public static class DatabaseSeeder
         }
 
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
-        await ReferenceDataSeeder.SeedAsync(context, userManager, cancellationToken);
     }
 
     private static async Task EnsureAdminAccountAsync(UserManager<AppUser> userManager, AdminAccountOptions options)
@@ -180,6 +178,29 @@ public static class DatabaseSeeder
 
             IF OBJECT_ID(N'[dbo].[Pharmacies]', N'U') IS NOT NULL
             BEGIN
+                IF COL_LENGTH('dbo.Pharmacies', 'UserId') IS NULL
+                   AND COL_LENGTH('dbo.Pharmacies', 'AppUserId') IS NOT NULL
+                    EXEC sp_rename 'dbo.Pharmacies.AppUserId', 'UserId', 'COLUMN';
+
+                IF COL_LENGTH('dbo.Pharmacies', 'LicenseNumber') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [LicenseNumber] NVARCHAR(100) NOT NULL CONSTRAINT [DF_Pharmacies_LicenseNumber] DEFAULT('');
+
+                IF COL_LENGTH('dbo.Pharmacies', 'Description') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [Description] NVARCHAR(MAX) NULL;
+
+                IF COL_LENGTH('dbo.Pharmacies', 'IsApproved') IS NULL
+                   AND COL_LENGTH('dbo.Pharmacies', 'IsVerified') IS NOT NULL
+                    EXEC sp_rename 'dbo.Pharmacies.IsVerified', 'IsApproved', 'COLUMN';
+
+                IF COL_LENGTH('dbo.Pharmacies', 'IsApproved') IS NULL
+                    ALTER TABLE [dbo].[Pharmacies] ADD [IsApproved] BIT NOT NULL CONSTRAINT [DF_Pharmacies_IsApproved] DEFAULT(0);
+
+                IF COL_LENGTH('dbo.Pharmacies', 'PhoneNumber') IS NOT NULL
+                    ALTER TABLE [dbo].[Pharmacies] ALTER COLUMN [PhoneNumber] NVARCHAR(30) NULL;
+
+                IF COL_LENGTH('dbo.Pharmacies', 'AverageRating') IS NOT NULL
+                    ALTER TABLE [dbo].[Pharmacies] ALTER COLUMN [AverageRating] DECIMAL(5,2) NULL;
+
                 IF COL_LENGTH('dbo.Pharmacies', 'Area') IS NULL
                     ALTER TABLE [dbo].[Pharmacies] ADD [Area] NVARCHAR(100) NULL;
 
@@ -234,6 +255,18 @@ public static class DatabaseSeeder
 
             IF OBJECT_ID(N'[dbo].[InventoryItems]', N'U') IS NOT NULL
             BEGIN
+                IF COL_LENGTH('dbo.InventoryItems', 'QuantityAvailable') IS NULL
+                   AND COL_LENGTH('dbo.InventoryItems', 'Quantity') IS NOT NULL
+                    EXEC sp_rename 'dbo.InventoryItems.Quantity', 'QuantityAvailable', 'COLUMN';
+
+                IF COL_LENGTH('dbo.InventoryItems', 'SellingPrice') IS NULL
+                   AND COL_LENGTH('dbo.InventoryItems', 'UnitPrice') IS NOT NULL
+                    EXEC sp_rename 'dbo.InventoryItems.UnitPrice', 'SellingPrice', 'COLUMN';
+
+                IF COL_LENGTH('dbo.InventoryItems', 'ExpiryDate') IS NULL
+                   AND COL_LENGTH('dbo.InventoryItems', 'ExpiryDateUtc') IS NOT NULL
+                    EXEC sp_rename 'dbo.InventoryItems.ExpiryDateUtc', 'ExpiryDate', 'COLUMN';
+
                 IF COL_LENGTH('dbo.InventoryItems', 'LowStockThreshold') IS NULL
                     ALTER TABLE [dbo].[InventoryItems] ADD [LowStockThreshold] INT NOT NULL CONSTRAINT [DF_InventoryItems_LowStockThreshold] DEFAULT(5);
 
@@ -341,6 +374,18 @@ public static class DatabaseSeeder
             )
             BEGIN
                 DROP INDEX [IX_WorkingHours_PharmacyProfileId_DayOfWeek] ON [dbo].[WorkingHours];
+            END
+
+            IF COL_LENGTH('dbo.WorkingHours', 'OpenAt') IS NULL
+               AND COL_LENGTH('dbo.WorkingHours', 'OpenTime') IS NOT NULL
+            BEGIN
+                EXEC sp_rename 'dbo.WorkingHours.OpenTime', 'OpenAt', 'COLUMN';
+            END
+
+            IF COL_LENGTH('dbo.WorkingHours', 'CloseAt') IS NULL
+               AND COL_LENGTH('dbo.WorkingHours', 'CloseTime') IS NOT NULL
+            BEGIN
+                EXEC sp_rename 'dbo.WorkingHours.CloseTime', 'CloseAt', 'COLUMN';
             END
 
             IF NOT EXISTS (
