@@ -1,11 +1,15 @@
-﻿namespace PharmacyProjectGRA.Application.DTOs.Pharmacies;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
+
+namespace PharmacyProjectGRA.Application.DTOs.Pharmacies;
 
 public class PharmacyRequestDetailsDto : PharmacyRequestSummaryDto
 {
     public string PharmacyName { get; set; } = string.Empty;
     public string UserEmail { get; set; } = string.Empty;
-    public string? PharmacyResponseNote { get; set; }
-    public bool IsMedicineCurrentlyAvailable { get; set; }
-    public int CurrentInventoryQuantity { get; set; }
-    public IReadOnlyList<string> AllowedNextStatuses { get; set; } = [];
+    public string? RequestedMedicineScientificName { get; set; }
+    public string? RequestedMedicineComposition { get; set; }
+    public string? RequestedMedicineDosageForm { get; set; }
+    public string? RequestedMedicineCapacity { get; set; }
+    public bool IsRequestedMedicineCurrentlyAvailable { get; set; }
+    public IReadOnlyList<MedicineAlternativeSuggestionDto> AlternativeCandidates { get; set; } = [];
 }

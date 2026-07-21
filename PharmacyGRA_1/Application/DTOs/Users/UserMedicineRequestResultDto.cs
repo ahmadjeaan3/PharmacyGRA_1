@@ -1,4 +1,6 @@
-﻿namespace PharmacyProjectGRA.Application.DTOs.Users;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
+
+namespace PharmacyProjectGRA.Application.DTOs.Users;
 
 public class UserMedicineRequestResultDto
 {
@@ -12,6 +14,7 @@ public class UserMedicineRequestResultDto
     public string Status { get; set; } = string.Empty;
     public string StatusDisplayText { get; set; } = string.Empty;
     public string? Note { get; set; }
+    public MedicineAlternativeSuggestionDto? SuggestedAlternative { get; set; }
     public bool CanCancel { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

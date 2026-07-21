@@ -1,5 +1,7 @@
 using PharmacyProjectGRA.Domain.Common;
+
 namespace PharmacyProjectGRA.Domain.Entities;
+
 public class Medicine : BaseEntity
 {
     public string Name { get; set; } = string.Empty;
@@ -16,6 +18,7 @@ public class Medicine : BaseEntity
     public bool RequiresPrescription { get; set; }
     public ICollection<InventoryItem> InventoryItems { get; set; } = [];
     public ICollection<MedicineRequest> MedicineRequests { get; set; } = [];
+    public ICollection<MedicineRequest> SuggestedAlternativeForRequests { get; set; } = [];
     public ICollection<MedicineDonationOffer> DonationOffers { get; set; } = [];
     public ICollection<MedicineAssistanceRequest> AssistanceRequests { get; set; } = [];
 }

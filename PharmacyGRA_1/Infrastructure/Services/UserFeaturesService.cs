@@ -129,6 +129,7 @@ public class UserFeaturesService(
             .Include(x => x.PharmacyProfile)
                 .ThenInclude(x => x.WorkingHours)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .Where(x => x.UserId == userId)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync(cancellationToken);
@@ -139,14 +140,8 @@ public class UserFeaturesService(
             .ToList();
 
         var pendingRequestsCount = requestEntities.Count(x => x.Status == MedicineRequestStatuses.Pending);
-        var activeRequestsCount = requestEntities.Count(x =>
-            x.Status == MedicineRequestStatuses.Pending ||
-            x.Status == MedicineRequestStatuses.Seen ||
-            x.Status == MedicineRequestStatuses.Accepted);
-        var completedRequestsCount = requestEntities.Count(x =>
-            x.Status == MedicineRequestStatuses.Fulfilled ||
-            x.Status == MedicineRequestStatuses.Rejected ||
-            x.Status == MedicineRequestStatuses.Cancelled);
+        var activeRequestsCount = requestEntities.Count(x => MedicineRequestWorkflow.IsActiveStatus(x.Status));
+        var completedRequestsCount = requestEntities.Count(x => MedicineRequestWorkflow.IsFinalStatus(x.Status));
 
         return new UserDashboardDto
         {
@@ -335,6 +330,7 @@ public class UserFeaturesService(
             PharmacyProfileId = pharmacyId,
             UserId = userId,
             MedicineId = request.MedicineId,
+            RequestCode = MedicineRequestWorkflowService.GenerateRequestCode(),
             RequestedQuantity = request.RequestedQuantity,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             Status = MedicineRequestStatuses.Pending,
@@ -366,13 +362,16 @@ public class UserFeaturesService(
         return new UserMedicineRequestResultDto
         {
             RequestId = medicineRequest.Id,
+            RequestCode = medicineRequest.RequestCode,
             PharmacyId = pharmacyId,
             MedicineId = medicine.Id,
             PharmacyName = pharmacy.PharmacyName,
             MedicineName = medicine.Name,
             RequestedQuantity = request.RequestedQuantity,
             Status = medicineRequest.Status,
+            StatusDisplayText = MedicineRequestWorkflow.GetDisplayText(medicineRequest.Status),
             Note = medicineRequest.Note,
+            CanCancel = MedicineRequestWorkflow.CanUserCancel(medicineRequest.Status),
             CreatedAtUtc = medicineRequest.CreatedAtUtc
         };
     }
@@ -389,6 +388,7 @@ public class UserFeaturesService(
             .Include(x => x.PharmacyProfile)
                 .ThenInclude(x => x.WorkingHours)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .Where(x => x.UserId == userId);
 
         if (!string.IsNullOrWhiteSpace(request.Status))
@@ -413,6 +413,7 @@ public class UserFeaturesService(
             .Include(x => x.PharmacyProfile)
                 .ThenInclude(x => x.WorkingHours)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .FirstOrDefaultAsync(x => x.Id == requestId && x.UserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Medicine request was not found.");
 
@@ -432,16 +433,11 @@ public class UserFeaturesService(
             .Include(x => x.PharmacyProfile)
                 .ThenInclude(x => x.WorkingHours)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .FirstOrDefaultAsync(x => x.Id == requestId && x.UserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Medicine request was not found.");
 
-        if (medicineRequest.Status is MedicineRequestStatuses.Rejected or MedicineRequestStatuses.Fulfilled or MedicineRequestStatuses.Cancelled)
-        {
-            throw new InvalidOperationException("This medicine request cannot be cancelled anymore.");
-        }
-
-        medicineRequest.Status = MedicineRequestStatuses.Cancelled;
-        medicineRequest.StatusUpdatedAtUtc = DateTime.UtcNow;
+        MedicineRequestWorkflowService.ApplyUserCancellation(medicineRequest, DateTime.UtcNow);
 
         await context.SaveChangesAsync(cancellationToken);
 
@@ -788,59 +784,13 @@ public class UserFeaturesService(
     }
 
     private static UserMedicineRequestSummaryDto MapUserMedicineRequestSummary(MedicineRequest request)
-    {
-        var status = PharmacyScheduleHelper.EvaluateOpenStatus(request.PharmacyProfile, DateTimeOffset.UtcNow);
-        return new UserMedicineRequestSummaryDto
-        {
-            RequestId = request.Id,
-            PharmacyId = request.PharmacyProfileId,
-            MedicineId = request.MedicineId,
-            PharmacyName = request.PharmacyProfile.PharmacyName,
-            MedicineName = request.Medicine.Name,
-            RequestedQuantity = request.RequestedQuantity,
-            Status = request.Status,
-            Note = request.Note,
-            PharmacyResponseNote = request.PharmacyResponseNote,
-            CreatedAtUtc = request.CreatedAtUtc,
-            StatusUpdatedAtUtc = request.StatusUpdatedAtUtc,
-            RespondedAtUtc = request.RespondedAtUtc,
-            FulfilledAtUtc = request.FulfilledAtUtc,
-            PharmacyPhoneNumber = request.PharmacyProfile.AppUser?.PhoneNumber,
-            PharmacyIsOpenNow = status.IsOpenNow,
-            PharmacyStatusText = status.StatusText
-        };
-    }
+        => MedicineRequestWorkflowService.MapUserSummary(request);
 
     private static UserMedicineRequestDetailsDto MapUserMedicineRequestDetails(MedicineRequest request, InventoryItem? inventoryItem)
-    {
-        var summary = MapUserMedicineRequestSummary(request);
-        return new UserMedicineRequestDetailsDto
-        {
-            RequestId = summary.RequestId,
-            PharmacyId = summary.PharmacyId,
-            MedicineId = summary.MedicineId,
-            PharmacyName = summary.PharmacyName,
-            MedicineName = summary.MedicineName,
-            RequestedQuantity = summary.RequestedQuantity,
-            Status = summary.Status,
-            Note = summary.Note,
-            PharmacyResponseNote = summary.PharmacyResponseNote,
-            CreatedAtUtc = summary.CreatedAtUtc,
-            StatusUpdatedAtUtc = summary.StatusUpdatedAtUtc,
-            RespondedAtUtc = summary.RespondedAtUtc,
-            FulfilledAtUtc = summary.FulfilledAtUtc,
-            PharmacyPhoneNumber = summary.PharmacyPhoneNumber,
-            PharmacyIsOpenNow = summary.PharmacyIsOpenNow,
-            PharmacyStatusText = summary.PharmacyStatusText,
-            PharmacyCity = request.PharmacyProfile.City,
-            PharmacyArea = request.PharmacyProfile.Area,
-            PharmacyAddress = request.PharmacyProfile.Address,
-            PharmacyLatitude = request.PharmacyProfile.Latitude,
-            PharmacyLongitude = request.PharmacyProfile.Longitude,
-            PharmacyGoogleMapsUrl = BuildGoogleMapsUrl(request.PharmacyProfile.ExternalPlaceId, request.PharmacyProfile.Latitude, request.PharmacyProfile.Longitude),
-            IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-        };
-    }
+        => MedicineRequestWorkflowService.MapUserDetails(
+            request,
+            inventoryItem,
+            BuildGoogleMapsUrl(request.PharmacyProfile.ExternalPlaceId, request.PharmacyProfile.Latitude, request.PharmacyProfile.Longitude));
 
     private static UserNearbyPharmacyMapItemDto MapRegisteredPharmacyMarker(UserPharmacySummaryDto pharmacy) =>
         new()

@@ -14,9 +14,8 @@ public class AdminDashboardDto
     public int TotalMedicineRequests { get; set; }
     public int ActiveMedicineRequests { get; set; }
     public int PendingMedicineRequests { get; set; }
-    public int ReadyForPickupRequests { get; set; }
-    public int CompletedMedicineRequests { get; set; }
-    public int RejectedMedicineRequests { get; set; }
+    public int AvailableMedicineRequests { get; set; }
+    public int UnavailableMedicineRequests { get; set; }
     public int CancelledMedicineRequests { get; set; }
     public int TotalDonationOffers { get; set; }
     public int PendingDonationOffers { get; set; }

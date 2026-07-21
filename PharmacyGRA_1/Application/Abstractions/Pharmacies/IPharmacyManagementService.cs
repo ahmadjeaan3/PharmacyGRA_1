@@ -21,7 +21,7 @@ public interface IPharmacyManagementService
     Task RemoveMedicineAsync(Guid userId, Guid inventoryItemId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PharmacyRequestSummaryDto>> GetMyRequestsAsync(Guid userId, PharmacyRequestQueryRequest request, CancellationToken cancellationToken = default);
     Task<PharmacyRequestDetailsDto> GetMyRequestByIdAsync(Guid userId, Guid requestId, CancellationToken cancellationToken = default);
-    Task<PharmacyRequestDetailsDto> UpdateRequestStatusAsync(Guid userId, Guid requestId, UpdatePharmacyRequestStatusRequest request, CancellationToken cancellationToken = default);
+    Task<PharmacyRequestDetailsDto> RespondToRequestAsync(Guid userId, Guid requestId, RespondToMedicineRequestRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<MedicineDto>> SearchCatalogMedicinesAsync(MedicineQueryRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserPharmacySummaryDto>> GetRegisteredNearbyAsync(double latitude, double longitude, int radiusInMeters, int take, CancellationToken cancellationToken = default);
     Task<UserPharmacyDetailsDto?> GetRegisteredDetailsAsync(Guid pharmacyId, double? latitude, double? longitude, Guid? currentUserId, CancellationToken cancellationToken = default);

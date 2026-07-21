@@ -1,4 +1,6 @@
-﻿namespace PharmacyProjectGRA.Application.DTOs.Pharmacies;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
+
+namespace PharmacyProjectGRA.Application.DTOs.Pharmacies;
 
 public class PharmacyRequestSummaryDto
 {
@@ -14,13 +16,13 @@ public class PharmacyRequestSummaryDto
     public string Status { get; set; } = string.Empty;
     public string StatusDisplayText { get; set; } = string.Empty;
     public string? Note { get; set; }
+    public string? PharmacyResponseNote { get; set; }
+    public MedicineAlternativeSuggestionDto? SuggestedAlternative { get; set; }
+    public bool CanRespond { get; set; }
+    public bool HasPharmacyResponse { get; set; }
     public bool IsFinalStatus { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? StatusUpdatedAtUtc { get; set; }
     public DateTime? RespondedAtUtc { get; set; }
-    public DateTime? SeenAtUtc { get; set; }
-    public DateTime? AcceptedAtUtc { get; set; }
-    public DateTime? ReadyForPickupAtUtc { get; set; }
-    public DateTime? FulfilledAtUtc { get; set; }
     public DateTime? CancelledAtUtc { get; set; }
 }

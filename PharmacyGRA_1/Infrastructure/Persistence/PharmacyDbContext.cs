@@ -244,6 +244,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         builder.Entity<MedicineRequest>(entity =>
         {
             entity.Property(x => x.Note).HasMaxLength(1000);
+            entity.Property(x => x.RequestCode).HasMaxLength(50);
             entity.Property(x => x.Status).HasMaxLength(50);
             entity.Property(x => x.PharmacyResponseNote).HasMaxLength(1000);
             entity.HasOne(x => x.PharmacyProfile)
@@ -258,8 +259,13 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .WithMany(x => x.MedicineRequests)
                 .HasForeignKey(x => x.MedicineId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.SuggestedAlternativeMedicine)
+                .WithMany(x => x.SuggestedAlternativeForRequests)
+                .HasForeignKey(x => x.SuggestedAlternativeMedicineId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => new { x.PharmacyProfileId, x.Status });
             entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+            entity.HasIndex(x => x.RequestCode).IsUnique();
         });
 
         builder.Entity<Notification>(entity =>

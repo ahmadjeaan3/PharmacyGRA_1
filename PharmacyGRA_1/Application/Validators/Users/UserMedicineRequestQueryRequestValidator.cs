@@ -10,7 +10,7 @@ public class UserMedicineRequestQueryRequestValidator : AbstractValidator<UserMe
     {
         RuleFor(x => x.Take).InclusiveBetween(1, 100);
         RuleFor(x => x.Status)
-            .Must(x => string.IsNullOrWhiteSpace(x) || MedicineRequestStatuses.All.Contains(x))
+            .Must(x => string.IsNullOrWhiteSpace(x) || MedicineRequestWorkflow.IsSupported(x))
             .WithMessage("Invalid request status.");
     }
 }

@@ -1,4 +1,4 @@
-﻿using PharmacyProjectGRA.Domain.Common;
+using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Domain.Constants;
 
 namespace PharmacyProjectGRA.Domain.Entities;
@@ -13,15 +13,13 @@ public class MedicineRequest : BaseEntity
     public string? Note { get; set; }
     public string Status { get; set; } = MedicineRequestStatuses.Pending;
     public string? PharmacyResponseNote { get; set; }
+    public Guid? SuggestedAlternativeMedicineId { get; set; }
     public DateTime? StatusUpdatedAtUtc { get; set; }
     public DateTime? RespondedAtUtc { get; set; }
-    public DateTime? SeenAtUtc { get; set; }
-    public DateTime? AcceptedAtUtc { get; set; }
-    public DateTime? ReadyForPickupAtUtc { get; set; }
-    public DateTime? FulfilledAtUtc { get; set; }
     public DateTime? CancelledAtUtc { get; set; }
 
     public PharmacyProfile PharmacyProfile { get; set; } = null!;
     public AppUser User { get; set; } = null!;
     public Medicine Medicine { get; set; } = null!;
+    public Medicine? SuggestedAlternativeMedicine { get; set; }
 }

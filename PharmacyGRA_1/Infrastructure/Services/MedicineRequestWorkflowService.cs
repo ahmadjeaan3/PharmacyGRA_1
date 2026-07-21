@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+using System.Globalization;
+using PharmacyProjectGRA.Application.DTOs.Medicines;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
@@ -11,46 +12,34 @@ internal static class MedicineRequestWorkflowService
     public static string GenerateRequestCode() =>
         $"MR-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999).ToString(CultureInfo.InvariantCulture)}";
 
-    public static void ApplyPharmacyStatusUpdate(MedicineRequest request, string requestedStatus, string? responseNote, DateTime utcNow)
+    public static void ApplyPharmacyResponse(
+        MedicineRequest request,
+        string requestedStatus,
+        string? responseNote,
+        Medicine? suggestedAlternativeMedicine,
+        DateTime utcNow)
     {
-        var nextStatus = MedicineRequestWorkflow.Normalize(requestedStatus);
-        var currentStatus = MedicineRequestWorkflow.Normalize(request.Status);
-        var normalizedNote = string.IsNullOrWhiteSpace(responseNote) ? null : responseNote.Trim();
-
-        if (!MedicineRequestWorkflow.CanTransition(currentStatus, nextStatus))
+        if (!MedicineRequestWorkflow.CanPharmacyRespond(request.Status))
         {
-            var allowed = MedicineRequestWorkflow.GetAllowedNextStatuses(currentStatus);
-            var allowedText = allowed.Count == 0 ? "no further transitions" : string.Join(", ", allowed);
-            throw new InvalidOperationException($"Cannot change request status from {currentStatus} to {nextStatus}. Allowed next statuses: {allowedText}.");
+            throw new InvalidOperationException("This medicine request has already been answered or cancelled.");
         }
 
-        request.Status = nextStatus;
-        request.PharmacyResponseNote = normalizedNote;
+        var responseStatus = MedicineRequestWorkflow.NormalizePharmacyResponse(requestedStatus);
+        if (string.IsNullOrWhiteSpace(responseStatus))
+        {
+            throw new InvalidOperationException("Invalid pharmacy response status.");
+        }
+
+        if (responseStatus == MedicineRequestStatuses.Available && suggestedAlternativeMedicine is not null)
+        {
+            throw new InvalidOperationException("Alternative medicine can only be suggested when the requested medicine is unavailable.");
+        }
+
+        request.Status = responseStatus;
+        request.PharmacyResponseNote = string.IsNullOrWhiteSpace(responseNote) ? null : responseNote.Trim();
+        request.SuggestedAlternativeMedicineId = suggestedAlternativeMedicine?.Id;
         request.StatusUpdatedAtUtc = utcNow;
-
-        if (request.RespondedAtUtc is null && nextStatus is not MedicineRequestStatuses.Pending and not MedicineRequestStatuses.Cancelled)
-        {
-            request.RespondedAtUtc = utcNow;
-        }
-
-        if (nextStatus is MedicineRequestStatuses.Seen or MedicineRequestStatuses.Accepted or MedicineRequestStatuses.ReadyForPickup or MedicineRequestStatuses.Fulfilled or MedicineRequestStatuses.Rejected)
-        {
-            request.SeenAtUtc ??= utcNow;
-        }
-
-        if (nextStatus is MedicineRequestStatuses.Accepted or MedicineRequestStatuses.ReadyForPickup or MedicineRequestStatuses.Fulfilled)
-        {
-            request.AcceptedAtUtc ??= utcNow;
-        }
-
-        if (nextStatus is MedicineRequestStatuses.ReadyForPickup or MedicineRequestStatuses.Fulfilled)
-        {
-            request.ReadyForPickupAtUtc ??= utcNow;
-        }
-
-        request.FulfilledAtUtc = nextStatus == MedicineRequestStatuses.Fulfilled
-            ? utcNow
-            : request.FulfilledAtUtc;
+        request.RespondedAtUtc = utcNow;
     }
 
     public static void ApplyUserCancellation(MedicineRequest request, DateTime utcNow)
@@ -81,15 +70,13 @@ internal static class MedicineRequestWorkflowService
             StatusDisplayText = MedicineRequestWorkflow.GetDisplayText(request.Status),
             Note = request.Note,
             PharmacyResponseNote = request.PharmacyResponseNote,
+            SuggestedAlternative = MapAlternativeSuggestion(request.SuggestedAlternativeMedicine),
             CanCancel = MedicineRequestWorkflow.CanUserCancel(request.Status),
+            HasPharmacyResponse = request.RespondedAtUtc.HasValue,
             IsFinalStatus = MedicineRequestWorkflow.IsFinalStatus(request.Status),
             CreatedAtUtc = request.CreatedAtUtc,
             StatusUpdatedAtUtc = request.StatusUpdatedAtUtc,
             RespondedAtUtc = request.RespondedAtUtc,
-            SeenAtUtc = request.SeenAtUtc,
-            AcceptedAtUtc = request.AcceptedAtUtc,
-            ReadyForPickupAtUtc = request.ReadyForPickupAtUtc,
-            FulfilledAtUtc = request.FulfilledAtUtc,
             CancelledAtUtc = request.CancelledAtUtc,
             PharmacyPhoneNumber = request.PharmacyProfile.AppUser?.PhoneNumber,
             PharmacyIsOpenNow = status.IsOpenNow,
@@ -97,7 +84,10 @@ internal static class MedicineRequestWorkflowService
         };
     }
 
-    public static UserMedicineRequestDetailsDto MapUserDetails(MedicineRequest request, InventoryItem? inventoryItem, string? pharmacyGoogleMapsUrl)
+    public static UserMedicineRequestDetailsDto MapUserDetails(
+        MedicineRequest request,
+        InventoryItem? inventoryItem,
+        string? pharmacyGoogleMapsUrl)
     {
         var summary = MapUserSummary(request);
         return new UserMedicineRequestDetailsDto
@@ -113,15 +103,13 @@ internal static class MedicineRequestWorkflowService
             StatusDisplayText = summary.StatusDisplayText,
             Note = summary.Note,
             PharmacyResponseNote = summary.PharmacyResponseNote,
+            SuggestedAlternative = summary.SuggestedAlternative,
             CanCancel = summary.CanCancel,
+            HasPharmacyResponse = summary.HasPharmacyResponse,
             IsFinalStatus = summary.IsFinalStatus,
             CreatedAtUtc = summary.CreatedAtUtc,
             StatusUpdatedAtUtc = summary.StatusUpdatedAtUtc,
             RespondedAtUtc = summary.RespondedAtUtc,
-            SeenAtUtc = summary.SeenAtUtc,
-            AcceptedAtUtc = summary.AcceptedAtUtc,
-            ReadyForPickupAtUtc = summary.ReadyForPickupAtUtc,
-            FulfilledAtUtc = summary.FulfilledAtUtc,
             CancelledAtUtc = summary.CancelledAtUtc,
             PharmacyPhoneNumber = summary.PharmacyPhoneNumber,
             PharmacyIsOpenNow = summary.PharmacyIsOpenNow,
@@ -132,7 +120,7 @@ internal static class MedicineRequestWorkflowService
             PharmacyLatitude = request.PharmacyProfile.Latitude,
             PharmacyLongitude = request.PharmacyProfile.Longitude,
             PharmacyGoogleMapsUrl = pharmacyGoogleMapsUrl,
-            IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
+            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0
         };
     }
 
@@ -151,18 +139,21 @@ internal static class MedicineRequestWorkflowService
             Status = request.Status,
             StatusDisplayText = MedicineRequestWorkflow.GetDisplayText(request.Status),
             Note = request.Note,
+            PharmacyResponseNote = request.PharmacyResponseNote,
+            SuggestedAlternative = MapAlternativeSuggestion(request.SuggestedAlternativeMedicine),
+            CanRespond = MedicineRequestWorkflow.CanPharmacyRespond(request.Status),
+            HasPharmacyResponse = request.RespondedAtUtc.HasValue,
             IsFinalStatus = MedicineRequestWorkflow.IsFinalStatus(request.Status),
             CreatedAtUtc = request.CreatedAtUtc,
             StatusUpdatedAtUtc = request.StatusUpdatedAtUtc,
             RespondedAtUtc = request.RespondedAtUtc,
-            SeenAtUtc = request.SeenAtUtc,
-            AcceptedAtUtc = request.AcceptedAtUtc,
-            ReadyForPickupAtUtc = request.ReadyForPickupAtUtc,
-            FulfilledAtUtc = request.FulfilledAtUtc,
             CancelledAtUtc = request.CancelledAtUtc
         };
 
-    public static PharmacyRequestDetailsDto MapPharmacyDetails(MedicineRequest request, InventoryItem? inventoryItem)
+    public static PharmacyRequestDetailsDto MapPharmacyDetails(
+        MedicineRequest request,
+        InventoryItem? inventoryItem,
+        IReadOnlyList<MedicineAlternativeSuggestionDto> alternativeCandidates)
     {
         var summary = MapPharmacySummary(request);
         return new PharmacyRequestDetailsDto
@@ -179,44 +170,71 @@ internal static class MedicineRequestWorkflowService
             Status = summary.Status,
             StatusDisplayText = summary.StatusDisplayText,
             Note = summary.Note,
+            PharmacyResponseNote = summary.PharmacyResponseNote,
+            SuggestedAlternative = summary.SuggestedAlternative,
+            CanRespond = summary.CanRespond,
+            HasPharmacyResponse = summary.HasPharmacyResponse,
             IsFinalStatus = summary.IsFinalStatus,
             CreatedAtUtc = summary.CreatedAtUtc,
             StatusUpdatedAtUtc = summary.StatusUpdatedAtUtc,
             RespondedAtUtc = summary.RespondedAtUtc,
-            SeenAtUtc = summary.SeenAtUtc,
-            AcceptedAtUtc = summary.AcceptedAtUtc,
-            ReadyForPickupAtUtc = summary.ReadyForPickupAtUtc,
-            FulfilledAtUtc = summary.FulfilledAtUtc,
             CancelledAtUtc = summary.CancelledAtUtc,
             PharmacyName = request.PharmacyProfile.PharmacyName,
             UserEmail = request.User.Email ?? string.Empty,
-            PharmacyResponseNote = request.PharmacyResponseNote,
-            IsMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
-            AllowedNextStatuses = MedicineRequestWorkflow.GetAllowedNextStatuses(request.Status)
+            RequestedMedicineScientificName = request.Medicine.ScientificName,
+            RequestedMedicineComposition = request.Medicine.Composition,
+            RequestedMedicineDosageForm = request.Medicine.DosageForm,
+            RequestedMedicineCapacity = request.Medicine.Capacity,
+            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
+            AlternativeCandidates = alternativeCandidates
         };
     }
+
+    private static MedicineAlternativeSuggestionDto BuildAlternativeSuggestion(Medicine medicine) =>
+        new()
+        {
+            MedicineId = medicine.Id,
+            MedicineName = medicine.Name,
+            ScientificName = medicine.ScientificName,
+            Composition = medicine.Composition,
+            DosageForm = medicine.DosageForm,
+            Manufacturer = medicine.Manufacturer,
+            Capacity = medicine.Capacity
+        };
+
+    public static MedicineAlternativeSuggestionDto? MapAlternativeSuggestion(Medicine? medicine) =>
+        medicine is null ? null : BuildAlternativeSuggestion(medicine);
 
     public static string BuildNotificationTitle(string status) =>
         MedicineRequestWorkflow.Normalize(status) switch
         {
             MedicineRequestStatuses.Pending => "Medicine request pending",
-            MedicineRequestStatuses.Seen => "Medicine request seen",
-            MedicineRequestStatuses.Accepted => "Medicine request accepted",
-            MedicineRequestStatuses.ReadyForPickup => "Medicine request ready for pickup",
-            MedicineRequestStatuses.Rejected => "Medicine request rejected",
-            MedicineRequestStatuses.Fulfilled => "Medicine request completed",
+            MedicineRequestStatuses.Available => "Medicine request available",
+            MedicineRequestStatuses.Unavailable => "Medicine request unavailable",
             MedicineRequestStatuses.Cancelled => "Medicine request cancelled",
             _ => "Medicine request updated"
         };
 
-    public static string BuildNotificationMessage(string pharmacyName, string medicineName, string status, string? pharmacyResponseNote)
+    public static string BuildNotificationMessage(
+        string pharmacyName,
+        string medicineName,
+        string status,
+        string? pharmacyResponseNote,
+        Medicine? suggestedAlternativeMedicine)
     {
-        var displayStatus = MedicineRequestWorkflow.GetDisplayText(status);
-        var message = $"{pharmacyName} updated your request for {medicineName} to {displayStatus}.";
+        var normalizedStatus = MedicineRequestWorkflow.Normalize(status);
+        var message = normalizedStatus switch
+        {
+            MedicineRequestStatuses.Available => $"{pharmacyName} confirmed that {medicineName} is available.",
+            MedicineRequestStatuses.Unavailable when suggestedAlternativeMedicine is not null =>
+                $"{pharmacyName} marked {medicineName} as unavailable and suggested {suggestedAlternativeMedicine.Name} as an alternative.",
+            MedicineRequestStatuses.Unavailable => $"{pharmacyName} marked {medicineName} as unavailable.",
+            MedicineRequestStatuses.Cancelled => $"The request for {medicineName} was cancelled.",
+            _ => $"{pharmacyName} updated your request for {medicineName}."
+        };
+
         return string.IsNullOrWhiteSpace(pharmacyResponseNote)
             ? message
             : $"{message} Note: {pharmacyResponseNote.Trim()}";
     }
 }
-
-

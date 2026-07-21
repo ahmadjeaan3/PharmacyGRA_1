@@ -398,6 +398,7 @@ public class PharmacyManagementService(
             .AsNoTracking()
             .Include(x => x.User)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .Where(x => x.PharmacyProfileId == pharmacy.Id);
 
         if (!string.IsNullOrWhiteSpace(request.Status))
@@ -430,6 +431,7 @@ public class PharmacyManagementService(
             .AsNoTracking()
             .Include(x => x.User)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .Include(x => x.PharmacyProfile)
             .FirstOrDefaultAsync(x => x.Id == requestId && x.PharmacyProfileId == pharmacy.Id, cancellationToken)
             ?? throw new KeyNotFoundException("Medicine request was not found.");
@@ -438,23 +440,47 @@ public class PharmacyManagementService(
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == request.MedicineId, cancellationToken);
 
-        return MapRequestDetails(request, inventoryItem);
+        var alternativeCandidates = await GetAlternativeCandidatesAsync(pharmacy.Id, request.Medicine, cancellationToken);
+
+        return MapRequestDetails(request, inventoryItem, alternativeCandidates);
     }
 
-    public async Task<PharmacyRequestDetailsDto> UpdateRequestStatusAsync(Guid userId, Guid requestId, UpdatePharmacyRequestStatusRequest request, CancellationToken cancellationToken = default)
+    public async Task<PharmacyRequestDetailsDto> RespondToRequestAsync(Guid userId, Guid requestId, RespondToMedicineRequestRequest request, CancellationToken cancellationToken = default)
     {
         var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
         var medicineRequest = await context.MedicineRequests
             .Include(x => x.User)
             .Include(x => x.Medicine)
+            .Include(x => x.SuggestedAlternativeMedicine)
             .Include(x => x.PharmacyProfile)
             .FirstOrDefaultAsync(x => x.Id == requestId && x.PharmacyProfileId == pharmacy.Id, cancellationToken)
             ?? throw new KeyNotFoundException("Medicine request was not found.");
 
-        MedicineRequestWorkflowService.ApplyPharmacyStatusUpdate(
+        var inventoryItem = await context.InventoryItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == medicineRequest.MedicineId, cancellationToken);
+
+        var responseStatus = MedicineRequestWorkflow.NormalizePharmacyResponse(request.Status);
+
+        if (responseStatus == MedicineRequestStatuses.Available &&
+            (inventoryItem is null || !inventoryItem.IsAvailable || inventoryItem.Quantity <= 0))
+        {
+            throw new InvalidOperationException("The requested medicine cannot be marked as available because it is not currently available in this pharmacy inventory.");
+        }
+
+        var suggestedAlternativeMedicine = request.SuggestedAlternativeMedicineId.HasValue
+            ? await GetValidatedAlternativeMedicineAsync(
+                pharmacy.Id,
+                medicineRequest.Medicine,
+                request.SuggestedAlternativeMedicineId.Value,
+                cancellationToken)
+            : null;
+
+        MedicineRequestWorkflowService.ApplyPharmacyResponse(
             medicineRequest,
             request.Status,
             request.PharmacyResponseNote,
+            suggestedAlternativeMedicine,
             DateTime.UtcNow);
 
         await context.SaveChangesAsync(cancellationToken);
@@ -463,16 +489,20 @@ public class PharmacyManagementService(
             medicineRequest.UserId,
             NotificationTypes.MedicineRequestStatusUpdated,
             MedicineRequestWorkflowService.BuildNotificationTitle(medicineRequest.Status),
-            MedicineRequestWorkflowService.BuildNotificationMessage(pharmacy.PharmacyName, medicineRequest.Medicine.Name, medicineRequest.Status, medicineRequest.PharmacyResponseNote),
+            MedicineRequestWorkflowService.BuildNotificationMessage(
+                pharmacy.PharmacyName,
+                medicineRequest.Medicine.Name,
+                medicineRequest.Status,
+                medicineRequest.PharmacyResponseNote,
+                suggestedAlternativeMedicine),
             medicineRequest.Id,
             nameof(MedicineRequest),
             cancellationToken);
 
-        var inventoryItem = await context.InventoryItems
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == medicineRequest.MedicineId, cancellationToken);
+        medicineRequest.SuggestedAlternativeMedicine = suggestedAlternativeMedicine;
+        var alternativeCandidates = await GetAlternativeCandidatesAsync(pharmacy.Id, medicineRequest.Medicine, cancellationToken);
 
-        return MapRequestDetails(medicineRequest, inventoryItem);
+        return MapRequestDetails(medicineRequest, inventoryItem, alternativeCandidates);
     }
 
     public async Task<PagedResult<MedicineDto>> SearchCatalogMedicinesAsync(MedicineQueryRequest request, CancellationToken cancellationToken = default)
@@ -792,8 +822,111 @@ public class PharmacyManagementService(
     private static PharmacyRequestSummaryDto MapRequestSummary(MedicineRequest request) =>
         MedicineRequestWorkflowService.MapPharmacySummary(request);
 
-    private static PharmacyRequestDetailsDto MapRequestDetails(MedicineRequest request, InventoryItem? inventoryItem) =>
-        MedicineRequestWorkflowService.MapPharmacyDetails(request, inventoryItem);
+    private static PharmacyRequestDetailsDto MapRequestDetails(
+        MedicineRequest request,
+        InventoryItem? inventoryItem,
+        IReadOnlyList<MedicineAlternativeSuggestionDto> alternativeCandidates) =>
+        MedicineRequestWorkflowService.MapPharmacyDetails(request, inventoryItem, alternativeCandidates);
+
+    private async Task<IReadOnlyList<MedicineAlternativeSuggestionDto>> GetAlternativeCandidatesAsync(
+        Guid pharmacyId,
+        Medicine requestedMedicine,
+        CancellationToken cancellationToken)
+    {
+        var candidates = await context.InventoryItems
+            .AsNoTracking()
+            .Include(x => x.Medicine)
+            .Where(x => x.PharmacyProfileId == pharmacyId && x.IsAvailable && x.Quantity > 0 && x.MedicineId != requestedMedicine.Id)
+            .OrderBy(x => x.Medicine.Name)
+            .ToListAsync(cancellationToken);
+
+        return candidates
+            .Where(x => IsValidAlternativeMedicine(requestedMedicine, x.Medicine))
+            .Take(10)
+            .Select(x => MedicineRequestWorkflowService.MapAlternativeSuggestion(x.Medicine)!)
+            .ToList();
+    }
+
+    private async Task<Medicine> GetValidatedAlternativeMedicineAsync(
+        Guid pharmacyId,
+        Medicine requestedMedicine,
+        Guid suggestedAlternativeMedicineId,
+        CancellationToken cancellationToken)
+    {
+        var alternativeItem = await context.InventoryItems
+            .AsNoTracking()
+            .Include(x => x.Medicine)
+            .FirstOrDefaultAsync(
+                x => x.PharmacyProfileId == pharmacyId && x.MedicineId == suggestedAlternativeMedicineId,
+                cancellationToken)
+            ?? throw new KeyNotFoundException("Suggested alternative medicine was not found in this pharmacy.");
+
+        if (!alternativeItem.IsAvailable || alternativeItem.Quantity <= 0)
+        {
+            throw new InvalidOperationException("Suggested alternative medicine is not currently available in this pharmacy.");
+        }
+
+        if (!IsValidAlternativeMedicine(requestedMedicine, alternativeItem.Medicine))
+        {
+            throw new InvalidOperationException("Suggested alternative medicine must match the requested medicine by scientific name or composition and remain compatible in dosage form and capacity.");
+        }
+
+        return alternativeItem.Medicine;
+    }
+
+    private static bool IsValidAlternativeMedicine(Medicine requestedMedicine, Medicine candidateMedicine)
+    {
+        if (candidateMedicine.Id == requestedMedicine.Id)
+        {
+            return false;
+        }
+
+        var sameScientificName = MatchesRequiredText(requestedMedicine.ScientificName, candidateMedicine.ScientificName);
+        var sameComposition = MatchesRequiredText(requestedMedicine.Composition, candidateMedicine.Composition);
+
+        if (!sameScientificName && !sameComposition)
+        {
+            return false;
+        }
+
+        return MatchesOptionalText(requestedMedicine.DosageForm, candidateMedicine.DosageForm) &&
+               MatchesOptionalText(requestedMedicine.Capacity, candidateMedicine.Capacity);
+    }
+
+    private static bool MatchesRequiredText(string? left, string? right)
+    {
+        var normalizedLeft = NormalizeMedicineText(left);
+        var normalizedRight = NormalizeMedicineText(right);
+        return !string.IsNullOrWhiteSpace(normalizedLeft) &&
+               string.Equals(normalizedLeft, normalizedRight, StringComparison.Ordinal);
+    }
+
+    private static bool MatchesOptionalText(string? left, string? right)
+    {
+        var normalizedLeft = NormalizeMedicineText(left);
+        var normalizedRight = NormalizeMedicineText(right);
+
+        if (string.IsNullOrWhiteSpace(normalizedLeft) || string.IsNullOrWhiteSpace(normalizedRight))
+        {
+            return true;
+        }
+
+        return string.Equals(normalizedLeft, normalizedRight, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeMedicineText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        return new string(value
+            .Trim()
+            .ToUpperInvariant()
+            .Where(char.IsLetterOrDigit)
+            .ToArray());
+    }
 
     private static string GetStockStatus(InventoryItem inventoryItem)
     {

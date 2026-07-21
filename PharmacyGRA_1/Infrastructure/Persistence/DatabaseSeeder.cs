@@ -250,19 +250,35 @@ public static class DatabaseSeeder
                     [PharmacyProfileId] UNIQUEIDENTIFIER NOT NULL,
                     [UserId] UNIQUEIDENTIFIER NOT NULL,
                     [MedicineId] UNIQUEIDENTIFIER NOT NULL,
+                    [RequestCode] NVARCHAR(50) NOT NULL,
                     [RequestedQuantity] INT NOT NULL,
                     [Note] NVARCHAR(1000) NULL,
                     [Status] NVARCHAR(50) NOT NULL,
                     [PharmacyResponseNote] NVARCHAR(1000) NULL,
+                    [SuggestedAlternativeMedicineId] UNIQUEIDENTIFIER NULL,
                     [StatusUpdatedAtUtc] DATETIME2 NULL,
                     [RespondedAtUtc] DATETIME2 NULL,
-                    [FulfilledAtUtc] DATETIME2 NULL,
+                    [CancelledAtUtc] DATETIME2 NULL,
                     CONSTRAINT [FK_MedicineRequests_Pharmacies_PharmacyProfileId] FOREIGN KEY ([PharmacyProfileId]) REFERENCES [dbo].[Pharmacies]([Id]) ON DELETE CASCADE,
                     CONSTRAINT [FK_MedicineRequests_AspNetUsers_UserId] FOREIGN KEY ([UserId]) REFERENCES [dbo].[AspNetUsers]([Id]),
-                    CONSTRAINT [FK_MedicineRequests_Medicines_MedicineId] FOREIGN KEY ([MedicineId]) REFERENCES [dbo].[Medicines]([Id])
+                    CONSTRAINT [FK_MedicineRequests_Medicines_MedicineId] FOREIGN KEY ([MedicineId]) REFERENCES [dbo].[Medicines]([Id]),
+                    CONSTRAINT [FK_MedicineRequests_Medicines_SuggestedAlternativeMedicineId] FOREIGN KEY ([SuggestedAlternativeMedicineId]) REFERENCES [dbo].[Medicines]([Id])
                 );
                 CREATE INDEX [IX_MedicineRequests_PharmacyProfileId_Status] ON [dbo].[MedicineRequests]([PharmacyProfileId], [Status]);
                 CREATE INDEX [IX_MedicineRequests_UserId_CreatedAtUtc] ON [dbo].[MedicineRequests]([UserId], [CreatedAtUtc]);
+                CREATE UNIQUE INDEX [IX_MedicineRequests_RequestCode] ON [dbo].[MedicineRequests]([RequestCode]);
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH('dbo.MedicineRequests', 'RequestCode') IS NULL
+                    ALTER TABLE [dbo].[MedicineRequests] ADD [RequestCode] NVARCHAR(50) NOT NULL CONSTRAINT [DF_MedicineRequests_RequestCode] DEFAULT('');
+
+                IF COL_LENGTH('dbo.MedicineRequests', 'SuggestedAlternativeMedicineId') IS NULL
+                    ALTER TABLE [dbo].[MedicineRequests] ADD [SuggestedAlternativeMedicineId] UNIQUEIDENTIFIER NULL;
+
+                IF COL_LENGTH('dbo.MedicineRequests', 'CancelledAtUtc') IS NULL
+                    ALTER TABLE [dbo].[MedicineRequests] ADD [CancelledAtUtc] DATETIME2 NULL;
             END
             """;
 
@@ -336,6 +352,68 @@ public static class DatabaseSeeder
             BEGIN
                 CREATE INDEX [IX_WorkingHours_PharmacyProfileId_DayOfWeek_OpenTime]
                     ON [dbo].[WorkingHours]([PharmacyProfileId], [DayOfWeek], [OpenAt]);
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.MedicineRequests', 'Status') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[MedicineRequests]
+                SET [Status] = CASE
+                    WHEN [Status] IN ('Accepted', 'Ready', 'ReadyForPickup', 'Fulfilled', 'Completed', 'Available', 'InStock') THEN 'Available'
+                    WHEN [Status] IN ('Rejected', 'Unavailable', 'NotAvailable', 'OutOfStock') THEN 'Unavailable'
+                    WHEN [Status] IN ('Seen', 'Pending') THEN 'Pending'
+                    WHEN [Status] = 'Cancelled' THEN 'Cancelled'
+                    ELSE [Status]
+                END;
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.MedicineRequests', 'RespondedAtUtc') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[MedicineRequests]
+                SET [RespondedAtUtc] = COALESCE([RespondedAtUtc], [StatusUpdatedAtUtc], [CreatedAtUtc])
+                WHERE [Status] IN ('Available', 'Unavailable')
+                  AND [RespondedAtUtc] IS NULL;
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.MedicineRequests', 'CancelledAtUtc') IS NOT NULL
+            BEGIN
+                UPDATE [dbo].[MedicineRequests]
+                SET [CancelledAtUtc] = COALESCE([CancelledAtUtc], [StatusUpdatedAtUtc], [CreatedAtUtc])
+                WHERE [Status] = 'Cancelled'
+                  AND [CancelledAtUtc] IS NULL;
+            END
+
+            IF OBJECT_ID(N'[dbo].[MedicineRequests]', N'U') IS NOT NULL
+               AND COL_LENGTH('dbo.MedicineRequests', 'RequestCode') IS NOT NULL
+            BEGIN
+                ;WITH MissingCodes AS
+                (
+                    SELECT
+                        [Id],
+                        ROW_NUMBER() OVER (ORDER BY [CreatedAtUtc], [Id]) AS [RowNumber]
+                    FROM [dbo].[MedicineRequests]
+                    WHERE [RequestCode] IS NULL OR LTRIM(RTRIM([RequestCode])) = ''
+                )
+                UPDATE MR
+                SET [RequestCode] = CONCAT(
+                    'MR-LEGACY-',
+                    CONVERT(VARCHAR(8), GETUTCDATE(), 112),
+                    '-',
+                    RIGHT('000000' + CAST(MC.[RowNumber] AS VARCHAR(6)), 6))
+                FROM [dbo].[MedicineRequests] MR
+                INNER JOIN MissingCodes MC ON MR.[Id] = MC.[Id];
+
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM sys.indexes
+                    WHERE name = 'IX_MedicineRequests_RequestCode'
+                      AND object_id = OBJECT_ID(N'[dbo].[MedicineRequests]')
+                )
+                BEGIN
+                    CREATE UNIQUE INDEX [IX_MedicineRequests_RequestCode] ON [dbo].[MedicineRequests]([RequestCode]);
+                END
             END
             """;
 

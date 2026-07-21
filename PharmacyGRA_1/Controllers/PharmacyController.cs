@@ -76,9 +76,9 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
     public async Task<IActionResult> GetMyRequest(Guid requestId, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.GetMyRequestByIdAsync(GetCurrentUserId(), requestId, cancellationToken)));
 
-    [HttpPut("me/requests/{requestId:guid}/status")]
-    public async Task<IActionResult> UpdateRequestStatus(Guid requestId, [FromBody] UpdatePharmacyRequestStatusRequest request, CancellationToken cancellationToken) =>
-        await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateRequestStatusAsync(GetCurrentUserId(), requestId, request, cancellationToken)));
+    [HttpPut("me/requests/{requestId:guid}/response")]
+    public async Task<IActionResult> RespondToRequest(Guid requestId, [FromBody] RespondToMedicineRequestRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.RespondToRequestAsync(GetCurrentUserId(), requestId, request, cancellationToken)));
 
     [HttpGet("catalog/medicines")]
     public async Task<IActionResult> SearchCatalog([FromQuery] MedicineQueryRequest request, CancellationToken cancellationToken) =>

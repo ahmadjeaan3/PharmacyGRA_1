@@ -603,16 +603,10 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime?>("AcceptedAtUtc")
-                        .HasColumnType("datetime2");
-
                     b.Property<DateTime?>("CancelledAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("FulfilledAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<Guid>("MedicineId")
@@ -629,20 +623,15 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
-                    b.Property<DateTime?>("ReadyForPickupAtUtc")
-                        .HasColumnType("datetime2");
-
                     b.Property<string>("RequestCode")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<int>("RequestedQuantity")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("RespondedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("SeenAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
@@ -653,12 +642,20 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("StatusUpdatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("SuggestedAlternativeMedicineId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
                     b.HasIndex("MedicineId");
+
+                    b.HasIndex("RequestCode")
+                        .IsUnique();
+
+                    b.HasIndex("SuggestedAlternativeMedicineId");
 
                     b.HasIndex("PharmacyProfileId", "Status");
 
@@ -1339,6 +1336,11 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.Medicine", "SuggestedAlternativeMedicine")
+                        .WithMany("SuggestedAlternativeForRequests")
+                        .HasForeignKey("SuggestedAlternativeMedicineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "User")
                         .WithMany("MedicineRequests")
                         .HasForeignKey("UserId")
@@ -1348,6 +1350,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("Medicine");
 
                     b.Navigation("PharmacyProfile");
+
+                    b.Navigation("SuggestedAlternativeMedicine");
 
                     b.Navigation("User");
                 });
@@ -1498,6 +1502,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("InventoryItems");
 
                     b.Navigation("MedicineRequests");
+
+                    b.Navigation("SuggestedAlternativeForRequests");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.OrganizationProfile", b =>

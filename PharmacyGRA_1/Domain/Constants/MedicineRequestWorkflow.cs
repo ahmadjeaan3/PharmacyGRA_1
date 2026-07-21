@@ -1,4 +1,4 @@
-﻿namespace PharmacyProjectGRA.Domain.Constants;
+namespace PharmacyProjectGRA.Domain.Constants;
 
 public static class MedicineRequestWorkflow
 {
@@ -7,23 +7,9 @@ public static class MedicineRequestWorkflow
         {
             [MedicineRequestStatuses.Pending] =
             [
-                MedicineRequestStatuses.Seen,
-                MedicineRequestStatuses.Accepted,
-                MedicineRequestStatuses.Rejected
-            ],
-            [MedicineRequestStatuses.Seen] =
-            [
-                MedicineRequestStatuses.Accepted,
-                MedicineRequestStatuses.Rejected
-            ],
-            [MedicineRequestStatuses.Accepted] =
-            [
-                MedicineRequestStatuses.ReadyForPickup,
-                MedicineRequestStatuses.Rejected
-            ],
-            [MedicineRequestStatuses.ReadyForPickup] =
-            [
-                MedicineRequestStatuses.Fulfilled
+                MedicineRequestStatuses.Available,
+                MedicineRequestStatuses.Unavailable,
+                MedicineRequestStatuses.Cancelled
             ]
         };
 
@@ -36,17 +22,45 @@ public static class MedicineRequestWorkflow
 
         var normalized = status.Trim();
 
-        if (string.Equals(normalized, "Completed", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(normalized, MedicineRequestStatuses.Pending, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Seen", StringComparison.OrdinalIgnoreCase))
         {
-            return MedicineRequestStatuses.Fulfilled;
+            return MedicineRequestStatuses.Pending;
         }
 
-        if (string.Equals(normalized, "Ready", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(normalized, MedicineRequestStatuses.Available, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "InStock", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Accepted", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Ready", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "ReadyForPickup", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Fulfilled", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Completed", StringComparison.OrdinalIgnoreCase))
         {
-            return MedicineRequestStatuses.ReadyForPickup;
+            return MedicineRequestStatuses.Available;
+        }
+
+        if (string.Equals(normalized, MedicineRequestStatuses.Unavailable, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "NotAvailable", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "OutOfStock", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Rejected", StringComparison.OrdinalIgnoreCase))
+        {
+            return MedicineRequestStatuses.Unavailable;
+        }
+
+        if (string.Equals(normalized, MedicineRequestStatuses.Cancelled, StringComparison.OrdinalIgnoreCase))
+        {
+            return MedicineRequestStatuses.Cancelled;
         }
 
         return normalized;
+    }
+
+    public static string NormalizePharmacyResponse(string? status)
+    {
+        var normalized = Normalize(status);
+        return normalized is MedicineRequestStatuses.Available or MedicineRequestStatuses.Unavailable
+            ? normalized
+            : string.Empty;
     }
 
     public static bool IsSupported(string? status)
@@ -55,22 +69,31 @@ public static class MedicineRequestWorkflow
         return MedicineRequestStatuses.All.Any(x => string.Equals(x, normalized, StringComparison.OrdinalIgnoreCase));
     }
 
+    public static bool IsPharmacyResponseSupported(string? status) =>
+        !string.IsNullOrWhiteSpace(NormalizePharmacyResponse(status));
+
     public static bool IsFinalStatus(string? status)
     {
         var normalized = Normalize(status);
-        return normalized is MedicineRequestStatuses.Rejected or MedicineRequestStatuses.Fulfilled or MedicineRequestStatuses.Cancelled;
+        return normalized is MedicineRequestStatuses.Available or MedicineRequestStatuses.Unavailable or MedicineRequestStatuses.Cancelled;
     }
 
     public static bool IsActiveStatus(string? status)
     {
         var normalized = Normalize(status);
-        return normalized is MedicineRequestStatuses.Pending or MedicineRequestStatuses.Seen or MedicineRequestStatuses.Accepted or MedicineRequestStatuses.ReadyForPickup;
+        return normalized == MedicineRequestStatuses.Pending;
     }
 
     public static bool CanUserCancel(string? status)
     {
         var normalized = Normalize(status);
-        return normalized is MedicineRequestStatuses.Pending or MedicineRequestStatuses.Seen or MedicineRequestStatuses.Accepted;
+        return normalized == MedicineRequestStatuses.Pending;
+    }
+
+    public static bool CanPharmacyRespond(string? status)
+    {
+        var normalized = Normalize(status);
+        return normalized == MedicineRequestStatuses.Pending;
     }
 
     public static IReadOnlyList<string> GetAllowedNextStatuses(string? status)
@@ -100,13 +123,10 @@ public static class MedicineRequestWorkflow
         var normalized = Normalize(status);
         return normalized switch
         {
-            MedicineRequestStatuses.Pending => "Pending review",
-            MedicineRequestStatuses.Seen => "Seen by pharmacy",
-            MedicineRequestStatuses.Accepted => "Accepted by pharmacy",
-            MedicineRequestStatuses.ReadyForPickup => "Ready for pickup",
-            MedicineRequestStatuses.Rejected => "Rejected",
-            MedicineRequestStatuses.Fulfilled => "Completed",
-            MedicineRequestStatuses.Cancelled => "Cancelled",
+            MedicineRequestStatuses.Pending => "Waiting for pharmacy response",
+            MedicineRequestStatuses.Available => "Available at pharmacy",
+            MedicineRequestStatuses.Unavailable => "Not available at pharmacy",
+            MedicineRequestStatuses.Cancelled => "Cancelled by patient",
             _ => normalized
         };
     }
