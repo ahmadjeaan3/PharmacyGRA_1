@@ -371,8 +371,8 @@ public class OrganizationManagementService(
         await notificationService.CreateAsync(
             offer.DonorUserId,
             NotificationTypes.DonationOfferReviewed,
-            "Donation offer updated",
-            $"Your donation offer for {offer.Medicine.Name} is now {offer.Status}.",
+            "تم تحديث عرض التبرع",
+            $"تم تحديث حالة عرض التبرع بدواء {offer.Medicine.Name}.",
             offer.Id,
             nameof(MedicineDonationOffer),
             cancellationToken);
@@ -457,8 +457,8 @@ public class OrganizationManagementService(
         await notificationService.CreateAsync(
             assistanceRequest.RequestedByUserId,
             NotificationTypes.AssistanceRequestUpdated,
-            "Medicine assistance request updated",
-            $"Your assistance request for {assistanceRequest.Medicine.Name} is now {assistanceRequest.Status}.",
+            "تم تحديث طلب المساعدة الدوائية",
+            $"تم تحديث حالة طلب المساعدة لدواء {assistanceRequest.Medicine.Name}.",
             assistanceRequest.Id,
             nameof(MedicineAssistanceRequest),
             cancellationToken);

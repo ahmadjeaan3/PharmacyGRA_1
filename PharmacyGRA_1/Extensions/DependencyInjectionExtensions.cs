@@ -12,6 +12,7 @@ using Microsoft.OpenApi.Models;
 using System.Threading.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Admin;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
+using PharmacyProjectGRA.Application.Abstractions.Account;
 using PharmacyProjectGRA.Application.Abstractions.Chat;
 using PharmacyProjectGRA.Application.Abstractions.Donations;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
@@ -59,6 +60,14 @@ public static class DependencyInjectionExtensions
             .Validate(options => options.DefaultRadius is > 0 and <= 50000, "GooglePlaces:DefaultRadius must be between 1 and 50000.")
             .Validate(options => !string.Equals(options.ApiKey, "your-google-places-key", StringComparison.OrdinalIgnoreCase),
                 "GooglePlaces:ApiKey must not use the sample value.")
+            .ValidateOnStart();
+        services.AddOptions<RoutingOptions>()
+            .Bind(configuration.GetSection(RoutingOptions.SectionName))
+            .Validate(
+                options => Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme == Uri.UriSchemeHttps,
+                "Routing:BaseUrl must be an absolute HTTPS URL.")
+            .Validate(options => options.Profile is "driving" or "cycling" or "walking", "Routing:Profile is invalid.")
+            .Validate(options => options.TimeoutSeconds is >= 3 and <= 60, "Routing:TimeoutSeconds must be between 3 and 60.")
             .ValidateOnStart();
         services.AddOptions<AdminAccountOptions>()
             .Bind(configuration.GetSection(AdminAccountOptions.SectionName))
@@ -158,6 +167,16 @@ public static class DependencyInjectionExtensions
                         QueueLimit = 0,
                         AutoReplenishment = true
                     }));
+            options.AddPolicy("Routing", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
         });
 
         services.AddProblemDetails();
@@ -170,6 +189,13 @@ public static class DependencyInjectionExtensions
         {
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(30);
+        }).RemoveAllLoggers();
+        services.AddHttpClient<IRoutingService, RoutingService>((serviceProvider, client) =>
+        {
+            var routing = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<RoutingOptions>>().Value;
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("PharmacyProjectGRA/1.0");
+            client.Timeout = TimeSpan.FromSeconds(routing.TimeoutSeconds);
         }).RemoveAllLoggers();
 
         services.AddSwaggerGen(options =>
@@ -204,6 +230,7 @@ public static class DependencyInjectionExtensions
         });
 
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IChatBotService, ChatBotService>();
         services.AddScoped<IAdminManagementService, AdminManagementService>();
         services.AddScoped<IAdminDashboardService, AdminDashboardService>();

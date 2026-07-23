@@ -336,6 +336,7 @@ public class PharmacyManagementService(
 
         inventoryItem.Quantity = request.Quantity;
         inventoryItem.UnitPrice = request.UnitPrice;
+        inventoryItem.IsPriceVisibleToUsers = request.IsPriceVisibleToUsers;
         inventoryItem.IsAvailable = request.IsAvailable && request.Quantity > 0;
         inventoryItem.ExpiryDateUtc = request.ExpiryDateUtc;
         inventoryItem.LowStockThreshold = request.LowStockThreshold;
@@ -367,6 +368,7 @@ public class PharmacyManagementService(
 
         inventoryItem.Quantity = request.Quantity;
         inventoryItem.UnitPrice = request.UnitPrice;
+        inventoryItem.IsPriceVisibleToUsers = request.IsPriceVisibleToUsers;
         inventoryItem.IsAvailable = request.IsAvailable && request.Quantity > 0;
         inventoryItem.ExpiryDateUtc = request.ExpiryDateUtc;
         inventoryItem.LowStockThreshold = request.LowStockThreshold;
@@ -741,7 +743,7 @@ public class PharmacyManagementService(
             Manufacturer = inventoryItem.Medicine.Manufacturer,
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
-            SellingPrice = inventoryItem.UnitPrice,
+            SellingPrice = inventoryItem.IsPriceVisibleToUsers ? inventoryItem.UnitPrice : null,
             RequiresPrescription = inventoryItem.Medicine.RequiresPrescription
         };
 
@@ -756,6 +758,7 @@ public class PharmacyManagementService(
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
             SellingPrice = inventoryItem.UnitPrice,
+            IsPriceVisibleToUsers = inventoryItem.IsPriceVisibleToUsers,
             Quantity = inventoryItem.Quantity,
             IsAvailable = inventoryItem.IsAvailable,
             ExpiryDateUtc = inventoryItem.ExpiryDateUtc,

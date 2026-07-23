@@ -8,6 +8,6 @@ public class UserPharmacyMedicineDto
     public string? Manufacturer { get; set; }
     public string? DosageForm { get; set; }
     public string? Capacity { get; set; }
-    public decimal SellingPrice { get; set; }
+    public decimal? SellingPrice { get; set; }
     public bool RequiresPrescription { get; set; }
 }

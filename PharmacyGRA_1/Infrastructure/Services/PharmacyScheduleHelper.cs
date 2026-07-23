@@ -9,23 +9,45 @@ public static class PharmacyScheduleHelper
         var timeZone = ResolveTimeZone(pharmacy.TimeZoneId);
         var localNow = TimeZoneInfo.ConvertTime(utcNow, timeZone);
         var currentTime = localNow.TimeOfDay;
-        var periods = pharmacy.WorkingHours
-            .Where(x => x.DayOfWeek == localNow.DayOfWeek && !x.IsClosed && x.OpenTime.HasValue && x.CloseTime.HasValue)
-            .OrderBy(x => x.OpenTime)
+        var previousDay = PreviousDay(localNow.DayOfWeek);
+        var relevantPeriods = pharmacy.WorkingHours
+            .Where(x => !x.IsClosed && x.OpenTime.HasValue && x.CloseTime.HasValue)
+            .Where(x => x.DayOfWeek == localNow.DayOfWeek || (x.DayOfWeek == previousDay && IsOvernight(x)))
             .ToList();
 
-        if (periods.Count == 0)
+        if (relevantPeriods.Count == 0)
         {
             return new PharmacyStatusInfo(false, "No working hours", localNow.DateTime, timeZone.Id);
         }
 
-        var isOpenNow = periods.Any(x => x.OpenTime <= currentTime && currentTime < x.CloseTime);
+        var isOpenNow = relevantPeriods.Any(x => IsOpenAt(x, localNow.DayOfWeek, currentTime));
         return new PharmacyStatusInfo(
             isOpenNow,
             isOpenNow ? "Open now" : "Closed now",
             localNow.DateTime,
             timeZone.Id);
     }
+
+    private static bool IsOpenAt(WorkingHour period, DayOfWeek currentDay, TimeSpan currentTime)
+    {
+        var openTime = period.OpenTime!.Value;
+        var closeTime = period.CloseTime!.Value;
+
+        if (openTime < closeTime)
+        {
+            return period.DayOfWeek == currentDay && openTime <= currentTime && currentTime < closeTime;
+        }
+
+        return period.DayOfWeek == currentDay
+            ? currentTime >= openTime
+            : currentTime < closeTime;
+    }
+
+    private static bool IsOvernight(WorkingHour period) =>
+        period.OpenTime!.Value > period.CloseTime!.Value;
+
+    private static DayOfWeek PreviousDay(DayOfWeek day) =>
+        (DayOfWeek)(((int)day + 6) % 7);
 
     private static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
     {

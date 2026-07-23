@@ -47,6 +47,7 @@ public class RankingService : IRankingService
             .OrderByDescending(x => x.RankingScore)
             .ThenBy(x => x.Pharmacy.DistanceMeters)
             .ThenByDescending(x => x.Pharmacy.IsOpenNow)
+            .ThenBy(x => x.SellingPrice.HasValue ? 0 : 1)
             .ThenBy(x => x.SellingPrice)
             .ThenBy(x => x.MedicineName)
             .Take(normalizedTake)
@@ -82,7 +83,7 @@ public class RankingService : IRankingService
         var ratingScore = NormalizeRating(result.Pharmacy.AverageRating);
         var verifiedScore = result.Pharmacy.IsLocationVerified ? 1d : 0d;
         var deliveryScore = result.Pharmacy.HasDeliveryService ? 1d : 0d;
-        var priceScore = NormalizePrice(result.SellingPrice);
+        var priceScore = result.SellingPrice.HasValue ? NormalizePrice(result.SellingPrice.Value) : 0d;
 
         var score = normalizedSortBy switch
         {

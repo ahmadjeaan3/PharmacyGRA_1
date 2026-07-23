@@ -383,6 +383,11 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsAvailable")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsPriceVisibleToUsers")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime?>("LastRestockedAtUtc")
                         .HasColumnType("datetime2");
 

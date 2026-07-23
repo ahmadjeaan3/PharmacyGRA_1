@@ -45,8 +45,8 @@ public class DonationNetworkService(
         await notificationService.CreateAsync(
             organization.AppUserId,
             NotificationTypes.DonationOfferCreated,
-            "New medicine donation offer",
-            $"A new donation offer for {medicineName} was submitted to {organization.OrganizationName}.",
+            "عرض تبرع دوائي جديد",
+            $"وصل إلى {organization.OrganizationName} عرض جديد للتبرع بدواء {medicineName}.",
             offer.Id,
             nameof(MedicineDonationOffer),
             cancellationToken);
@@ -116,8 +116,8 @@ public class DonationNetworkService(
         await notificationService.CreateAsync(
             organization.AppUserId,
             NotificationTypes.AssistanceRequestCreated,
-            "New medicine assistance request",
-            $"A new assistance request for {medicineName} was submitted to {organization.OrganizationName}.",
+            "طلب مساعدة دوائية جديد",
+            $"وصل إلى {organization.OrganizationName} طلب مساعدة جديد لدواء {medicineName}.",
             assistanceRequest.Id,
             nameof(MedicineAssistanceRequest),
             cancellationToken);

@@ -208,11 +208,11 @@ internal static class MedicineRequestWorkflowService
     public static string BuildNotificationTitle(string status) =>
         MedicineRequestWorkflow.Normalize(status) switch
         {
-            MedicineRequestStatuses.Pending => "Medicine request pending",
-            MedicineRequestStatuses.Available => "Medicine request available",
-            MedicineRequestStatuses.Unavailable => "Medicine request unavailable",
-            MedicineRequestStatuses.Cancelled => "Medicine request cancelled",
-            _ => "Medicine request updated"
+            MedicineRequestStatuses.Pending => "طلب الدواء بانتظار المراجعة",
+            MedicineRequestStatuses.Available => "الدواء متوفر",
+            MedicineRequestStatuses.Unavailable => "الدواء غير متوفر",
+            MedicineRequestStatuses.Cancelled => "تم إلغاء طلب الدواء",
+            _ => "تم تحديث طلب الدواء"
         };
 
     public static string BuildNotificationMessage(
@@ -225,16 +225,16 @@ internal static class MedicineRequestWorkflowService
         var normalizedStatus = MedicineRequestWorkflow.Normalize(status);
         var message = normalizedStatus switch
         {
-            MedicineRequestStatuses.Available => $"{pharmacyName} confirmed that {medicineName} is available.",
+            MedicineRequestStatuses.Available => $"أكدت {pharmacyName} توفر دواء {medicineName}.",
             MedicineRequestStatuses.Unavailable when suggestedAlternativeMedicine is not null =>
-                $"{pharmacyName} marked {medicineName} as unavailable and suggested {suggestedAlternativeMedicine.Name} as an alternative.",
-            MedicineRequestStatuses.Unavailable => $"{pharmacyName} marked {medicineName} as unavailable.",
-            MedicineRequestStatuses.Cancelled => $"The request for {medicineName} was cancelled.",
-            _ => $"{pharmacyName} updated your request for {medicineName}."
+                $"أفادت {pharmacyName} بعدم توفر {medicineName} واقترحت {suggestedAlternativeMedicine.Name} بديلًا عنه.",
+            MedicineRequestStatuses.Unavailable => $"أفادت {pharmacyName} بعدم توفر دواء {medicineName}.",
+            MedicineRequestStatuses.Cancelled => $"تم إلغاء طلب دواء {medicineName}.",
+            _ => $"حدّثت {pharmacyName} حالة طلبك لدواء {medicineName}."
         };
 
         return string.IsNullOrWhiteSpace(pharmacyResponseNote)
             ? message
-            : $"{message} Note: {pharmacyResponseNote.Trim()}";
+            : $"{message} ملاحظة الصيدلية: {pharmacyResponseNote.Trim()}";
     }
 }

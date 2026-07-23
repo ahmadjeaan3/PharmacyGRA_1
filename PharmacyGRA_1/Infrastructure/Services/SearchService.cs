@@ -129,7 +129,8 @@ public class SearchService(
                 DosageForm = x.Medicine.DosageForm,
                 Capacity = x.Medicine.Capacity,
                 RequiresPrescription = x.Medicine.RequiresPrescription,
-                SellingPrice = x.UnitPrice,
+                QuantityAvailable = x.Quantity,
+                SellingPrice = x.IsPriceVisibleToUsers ? x.UnitPrice : null,
                 Pharmacy = MapPharmacySummary(x.PharmacyProfile, latitude, longitude)
             })
             .Where(x => x.Pharmacy.DistanceMeters <= request.RadiusInMeters)

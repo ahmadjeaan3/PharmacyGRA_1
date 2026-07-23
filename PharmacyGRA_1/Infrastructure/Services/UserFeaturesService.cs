@@ -18,6 +18,7 @@ public class UserFeaturesService(
     IGooglePlacesService googlePlacesService,
     INotificationService notificationService,
     IPharmacyLocationCacheService pharmacyLocationCacheService,
+    IRoutingService routingService,
     ISearchService searchService) : IUserFeaturesService
 {
     public async Task<UserProfileDto> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -163,6 +164,52 @@ public class UserFeaturesService(
         CancellationToken cancellationToken = default)
     {
         return await searchService.GetLocationContextAsync(userId, request, cancellationToken);
+    }
+
+    public async Task<UserNearestPharmacyRouteDto> GetNearestPharmacyRouteAsync(
+        Guid userId,
+        UserNearestPharmacyRouteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var locationContext = await searchService.GetLocationContextAsync(
+            userId,
+            new UserNearbyPharmaciesRequest
+            {
+                Latitude = request.Latitude,
+                Longitude = request.Longitude,
+                RadiusInMeters = request.RadiusInMeters,
+                Take = 3,
+                ExternalTake = 3,
+                IncludeExternalFallback = true,
+                SortBy = SearchSortByOptions.Distance
+            },
+            cancellationToken);
+
+        var nearestPharmacy = locationContext.MapMarkers.FirstOrDefault()
+            ?? throw new InvalidOperationException("No nearby pharmacies were found.");
+
+        var route = await routingService.GetDrivingRouteAsync(
+            locationContext.Latitude,
+            locationContext.Longitude,
+            nearestPharmacy.Latitude,
+            nearestPharmacy.Longitude,
+            cancellationToken);
+
+        return new UserNearestPharmacyRouteDto
+        {
+            OriginLatitude = locationContext.Latitude,
+            OriginLongitude = locationContext.Longitude,
+            Pharmacy = nearestPharmacy,
+            RouteAvailable = route is not null,
+            DistanceMeters = route?.DistanceMeters ?? nearestPharmacy.DistanceMeters,
+            DurationSeconds = route?.DurationSeconds,
+            Path = route?.Coordinates ?? [],
+            DirectionsUrl = BuildDirectionsUrl(
+                locationContext.Latitude,
+                locationContext.Longitude,
+                nearestPharmacy.Latitude,
+                nearestPharmacy.Longitude)
+        };
     }
 
     public async Task<IReadOnlyList<NearbyMedicineResultDto>> SearchMedicinesAsync(
@@ -353,8 +400,8 @@ public class UserFeaturesService(
         await notificationService.CreateAsync(
             pharmacy.AppUserId,
             NotificationTypes.MedicineRequestCreated,
-            "New medicine request",
-            $"{user.FullName} requested {medicine.Name} from {pharmacy.PharmacyName}.",
+            "طلب دواء جديد",
+            $"طلب {user.FullName} دواء {medicine.Name} من {pharmacy.PharmacyName}.",
             medicineRequest.Id,
             nameof(MedicineRequest),
             cancellationToken);
@@ -444,8 +491,8 @@ public class UserFeaturesService(
         await notificationService.CreateAsync(
             medicineRequest.PharmacyProfile.AppUserId,
             NotificationTypes.MedicineRequestCancelled,
-            "Medicine request cancelled",
-            $"{medicineRequest.User.FullName} cancelled the request for {medicineRequest.Medicine.Name}.",
+            "تم إلغاء طلب دواء",
+            $"ألغى {medicineRequest.User.FullName} طلب دواء {medicineRequest.Medicine.Name}.",
             medicineRequest.Id,
             nameof(MedicineRequest),
             cancellationToken);
@@ -478,6 +525,23 @@ public class UserFeaturesService(
                 SearchedAtUtc = x.SearchedAtUtc
             })
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task DeleteSearchHistoryItemAsync(Guid userId, Guid historyId, CancellationToken cancellationToken = default)
+    {
+        var historyItem = await context.SearchHistories
+            .FirstOrDefaultAsync(x => x.Id == historyId && x.UserId == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("Search history item was not found.");
+
+        context.SearchHistories.Remove(historyItem);
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task ClearSearchHistoryAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await context.SearchHistories
+            .Where(x => x.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     private async Task<AppUser> GetTrackedUserAsync(Guid userId, CancellationToken cancellationToken)
@@ -739,7 +803,7 @@ public class UserFeaturesService(
             Manufacturer = inventoryItem.Medicine.Manufacturer,
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
-            SellingPrice = inventoryItem.UnitPrice,
+            SellingPrice = inventoryItem.IsPriceVisibleToUsers ? inventoryItem.UnitPrice : null,
             RequiresPrescription = inventoryItem.Medicine.RequiresPrescription
         };
 
@@ -835,6 +899,13 @@ public class UserFeaturesService(
                 ? BuildGoogleMapsUrl(pharmacy.PlaceId, pharmacy.Latitude, pharmacy.Longitude)
                 : pharmacy.GoogleMapsUrl
         };
+
+    private static string BuildDirectionsUrl(
+        double originLatitude,
+        double originLongitude,
+        double destinationLatitude,
+        double destinationLongitude) =>
+        $"https://www.google.com/maps/dir/?api=1&origin={originLatitude.ToString(CultureInfo.InvariantCulture)},{originLongitude.ToString(CultureInfo.InvariantCulture)}&destination={destinationLatitude.ToString(CultureInfo.InvariantCulture)},{destinationLongitude.ToString(CultureInfo.InvariantCulture)}&travelmode=driving";
 
     private static string? BuildGoogleMapsUrl(string? externalPlaceId, double? latitude, double? longitude)
     {

@@ -24,6 +24,9 @@ public class PharmaciesController(
         [FromQuery] int take = 3,
         CancellationToken cancellationToken = default)
     {
+        if (!IsValidCoordinates(lat, lng) || radius is < 50 or > 50000 || take is < 1 or > 50)
+            return BadRequest(new { error = "Coordinates, radius, or result count are outside the allowed range." });
+
         var pharmacies = await pharmacyManagementService.GetRegisteredNearbyAsync(lat, lng, radius, take, cancellationToken);
         return Ok(new
         {
@@ -40,6 +43,9 @@ public class PharmaciesController(
         [FromQuery] double? lng,
         CancellationToken cancellationToken = default)
     {
+        if (lat.HasValue != lng.HasValue || (lat.HasValue && !IsValidCoordinates(lat.Value, lng!.Value)))
+            return BadRequest(new { error = "Latitude and longitude must be valid and provided together." });
+
         var pharmacy = await pharmacyManagementService.GetRegisteredDetailsAsync(pharmacyId, lat, lng, null, cancellationToken);
         return pharmacy is null ? NotFound() : Ok(pharmacy);
     }
@@ -53,6 +59,9 @@ public class PharmaciesController(
         [FromQuery] bool useCache = true,
         CancellationToken cancellationToken = default)
     {
+        if (!IsValidCoordinates(lat, lng) || radius is < 50 or > 50000)
+            return BadRequest(new { error = "Coordinates or radius are outside the allowed range." });
+
         try
         {
             if (useCache)
@@ -86,6 +95,9 @@ public class PharmaciesController(
         [FromBody] PharmacyLocationSearchRequest request,
         CancellationToken cancellationToken)
     {
+        if (!IsValidCoordinates(request.Latitude, request.Longitude) || request.Radius is < 50 or > 50000 || request.MaxResults is < 1 or > 50)
+            return BadRequest(new { error = "Coordinates, radius, or result count are outside the allowed range." });
+
         try
         {
             var pharmacies = await googlePlacesService.SearchWithDetailsAsync(request, cancellationToken);
@@ -111,6 +123,9 @@ public class PharmaciesController(
         [FromQuery] int take = 3,
         CancellationToken cancellationToken = default)
     {
+        if (!IsValidCoordinates(lat, lng) || take is < 1 or > 50)
+            return BadRequest(new { error = "Coordinates or result count are outside the allowed range." });
+
         var pharmacies = await pharmacyManagementService.GetRegisteredNearbyAsync(lat, lng, 50000, take, cancellationToken);
         return Ok(new
         {
@@ -129,6 +144,9 @@ public class PharmaciesController(
         [FromQuery] int take = 3,
         CancellationToken cancellationToken = default)
     {
+        if (!IsValidCoordinates(lat, lng) || take is < 1 or > 20)
+            return BadRequest(new { error = "Coordinates or result count are outside the allowed range." });
+
         try
         {
             var pharmacies = await googlePlacesService.SearchNearbyAsync(lat, lng, 5000, cancellationToken);
@@ -161,6 +179,9 @@ public class PharmaciesController(
     [EnableRateLimiting("GooglePlaces")]
     public async Task<IActionResult> GetDetails(string placeId, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(placeId) || placeId.Length > 500)
+            return BadRequest(new { error = "A valid place identifier is required." });
+
         var details = await googlePlacesService.GetPlaceDetailsAsync(placeId, cancellationToken);
         return details is null ? NotFound() : Ok(details);
     }
@@ -172,6 +193,9 @@ public class PharmaciesController(
         [FromQuery] string reference,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(reference) || reference.Length > 1000)
+            return BadRequest(new { error = "A valid photo reference is required." });
+
         var photo = await googlePlacesService.GetPhotoAsync(reference, cancellationToken);
         return photo is null ? NotFound() : File(photo.Content, photo.ContentType);
     }
@@ -180,6 +204,9 @@ public class PharmaciesController(
     [Authorize(Roles = ApplicationRoles.Admin)]
     public async Task<IActionResult> ClearCache([FromQuery] int hours = 24, CancellationToken cancellationToken = default)
     {
+        if (hours is < 1 or > 8760)
+            return BadRequest(new { error = "Hours must be between 1 and 8760." });
+
         await cacheService.ClearOldCacheAsync(TimeSpan.FromHours(hours), cancellationToken);
         return Ok(new { message = $"Cache cleared for items older than {hours} hours." });
     }
@@ -192,4 +219,8 @@ public class PharmaciesController(
             timestamp = DateTime.UtcNow,
             service = "Pharmacy Locator"
         });
+
+    private static bool IsValidCoordinates(double latitude, double longitude) =>
+        double.IsFinite(latitude) && double.IsFinite(longitude) &&
+        latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180;
 }

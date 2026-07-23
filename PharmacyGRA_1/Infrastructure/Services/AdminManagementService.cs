@@ -61,10 +61,10 @@ public class AdminManagementService(
             await notificationService.CreateAsync(
                 pharmacy.AppUserId,
                 NotificationTypes.PharmacyApprovalUpdated,
-                "Pharmacy approval updated",
+                "تحديث اعتماد الصيدلية",
                 request.IsApproved
-                    ? $"Your pharmacy {pharmacy.PharmacyName} has been approved."
-                    : $"Your pharmacy {pharmacy.PharmacyName} is no longer approved.",
+                    ? $"تم اعتماد صيدلية {pharmacy.PharmacyName}."
+                    : $"تم إلغاء اعتماد صيدلية {pharmacy.PharmacyName}.",
                 pharmacy.Id,
                 nameof(PharmacyProfile),
                 cancellationToken);
@@ -136,10 +136,10 @@ public class AdminManagementService(
             await notificationService.CreateAsync(
                 organization.AppUserId,
                 NotificationTypes.OrganizationApprovalUpdated,
-                "Organization approval updated",
+                "تحديث اعتماد المنظمة",
                 request.IsApproved
-                    ? $"Your organization {organization.OrganizationName} has been approved."
-                    : $"Your organization {organization.OrganizationName} is no longer approved.",
+                    ? $"تم اعتماد منظمة {organization.OrganizationName}."
+                    : $"تم إلغاء اعتماد منظمة {organization.OrganizationName}.",
                 organization.Id,
                 nameof(OrganizationProfile),
                 cancellationToken);
@@ -188,10 +188,10 @@ public class AdminManagementService(
         await notificationService.CreateAsync(
             organization.AppUserId,
             NotificationTypes.OrganizationVerificationReviewed,
-            "Organization verification reviewed",
+            "تمت مراجعة ملف المنظمة",
             organization.IsApproved
-                ? $"Your organization {organization.OrganizationName} has been verified and approved."
-                : $"Your organization {organization.OrganizationName} verification status is now {organization.VerificationStatus}.",
+                ? $"تم التحقق من منظمة {organization.OrganizationName} واعتمادها."
+                : $"تم تحديث حالة التحقق لمنظمة {organization.OrganizationName}.",
             organization.Id,
             nameof(OrganizationProfile),
             cancellationToken);

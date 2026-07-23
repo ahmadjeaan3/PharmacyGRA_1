@@ -8,17 +8,17 @@ public static class MedicineMappings
 {
     public static CreateMedicineCommand ToCommand(this CreateMedicineRequest request) =>
         new(
-            request.Name,
-            request.ScientificName,
+            request.Name.Trim(),
+            Normalize(request.ScientificName),
             request.PurchasePrice,
             request.SellingPrice,
             request.QuantityInStock,
-            request.Manufacturer,
-            request.DosageForm,
-            request.PackageSize,
-            request.Capacity,
-            request.Composition,
-            request.Description,
+            Normalize(request.Manufacturer),
+            Normalize(request.DosageForm),
+            Normalize(request.PackageSize),
+            Normalize(request.Capacity),
+            Normalize(request.Composition),
+            Normalize(request.Description),
             request.RequiresPrescription);
 
     public static Medicine ToEntity(this CreateMedicineCommand command) =>
@@ -55,4 +55,7 @@ public static class MedicineMappings
             Description = medicine.Description,
             RequiresPrescription = medicine.RequiresPrescription
         };
+
+    private static string? Normalize(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

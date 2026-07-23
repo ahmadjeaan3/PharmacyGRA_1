@@ -11,6 +11,7 @@ builder.Services.AddApiServices(builder.Configuration, builder.Environment);
 var app = builder.Build();
 
 await app.Services.InitialiseDatabaseAsync();
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

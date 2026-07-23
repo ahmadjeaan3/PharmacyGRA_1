@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
@@ -73,6 +74,21 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
         {
             var result = await userFeaturesService.GetLocationContextAsync(GetCurrentUserId(), request, cancellationToken);
             return Ok(result);
+        });
+
+    [HttpGet("me/nearest-pharmacy-route")]
+    [EnableRateLimiting("Routing")]
+    [ProducesResponseType(typeof(UserNearestPharmacyRouteDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNearestPharmacyRoute(
+        [FromQuery] UserNearestPharmacyRouteRequest request,
+        CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var route = await userFeaturesService.GetNearestPharmacyRouteAsync(
+                GetCurrentUserId(),
+                request,
+                cancellationToken);
+            return Ok(route);
         });
 
     [HttpPost("me/search-medicines")]
@@ -164,6 +180,25 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
         {
             var history = await userFeaturesService.GetSearchHistoryAsync(GetCurrentUserId(), take, cancellationToken);
             return Ok(history);
+        });
+
+    [HttpDelete("me/search-history/{historyId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteSearchHistoryItem(Guid historyId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            await userFeaturesService.DeleteSearchHistoryItemAsync(GetCurrentUserId(), historyId, cancellationToken);
+            return NoContent();
+        });
+
+    [HttpDelete("me/search-history")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> ClearSearchHistory(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            await userFeaturesService.ClearSearchHistoryAsync(GetCurrentUserId(), cancellationToken);
+            return NoContent();
         });
 
     private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)

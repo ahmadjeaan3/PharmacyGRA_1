@@ -65,28 +65,28 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
 
     public async Task<NotificationSummaryDto> GetMySummaryAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var notifications = await context.Notifications
-            .AsNoTracking()
-            .Where(x => x.UserId == userId)
+        var query = context.Notifications.AsNoTracking().Where(x => x.UserId == userId);
+        var totalCount = await query.CountAsync(cancellationToken);
+        var unreadCount = await query.CountAsync(x => !x.IsRead, cancellationToken);
+        var latestCreatedAtUtc = await query
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Select(x => (DateTime?)x.CreatedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+        var unreadByType = await query
+            .Where(x => !x.IsRead)
+            .GroupBy(x => x.Type)
+            .Select(x => new NotificationTypeCountDto { Type = x.Key, Count = x.Count() })
+            .OrderByDescending(x => x.Count)
+            .ThenBy(x => x.Type)
             .ToListAsync(cancellationToken);
 
         return new NotificationSummaryDto
         {
-            TotalCount = notifications.Count,
-            UnreadCount = notifications.Count(x => !x.IsRead),
-            ReadCount = notifications.Count(x => x.IsRead),
-            LatestCreatedAtUtc = notifications.OrderByDescending(x => x.CreatedAtUtc).Select(x => (DateTime?)x.CreatedAtUtc).FirstOrDefault(),
-            UnreadByType = notifications
-                .Where(x => !x.IsRead)
-                .GroupBy(x => x.Type)
-                .Select(x => new NotificationTypeCountDto
-                {
-                    Type = x.Key,
-                    Count = x.Count()
-                })
-                .OrderByDescending(x => x.Count)
-                .ThenBy(x => x.Type)
-                .ToList()
+            TotalCount = totalCount,
+            UnreadCount = unreadCount,
+            ReadCount = totalCount - unreadCount,
+            LatestCreatedAtUtc = latestCreatedAtUtc,
+            UnreadByType = unreadByType
         };
     }
 
@@ -111,24 +111,12 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
 
     public async Task<int> MarkAllAsReadAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var notifications = await context.Notifications
-            .Where(x => x.UserId == userId && !x.IsRead)
-            .ToListAsync(cancellationToken);
-
-        if (notifications.Count == 0)
-        {
-            return 0;
-        }
-
         var readAtUtc = DateTime.UtcNow;
-        foreach (var notification in notifications)
-        {
-            notification.IsRead = true;
-            notification.ReadAtUtc = readAtUtc;
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
-        return notifications.Count;
+        return await context.Notifications
+            .Where(x => x.UserId == userId && !x.IsRead)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.IsRead, true)
+                .SetProperty(x => x.ReadAtUtc, readAtUtc), cancellationToken);
     }
 
     private static NotificationDto MapNotification(Notification notification) =>

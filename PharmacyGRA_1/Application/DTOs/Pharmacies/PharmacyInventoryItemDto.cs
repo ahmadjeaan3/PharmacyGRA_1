@@ -10,6 +10,7 @@ public class PharmacyInventoryItemDto
     public string? DosageForm { get; set; }
     public string? Capacity { get; set; }
     public decimal SellingPrice { get; set; }
+    public bool IsPriceVisibleToUsers { get; set; }
     public int Quantity { get; set; }
     public bool IsAvailable { get; set; }
     public DateTime? ExpiryDateUtc { get; set; }

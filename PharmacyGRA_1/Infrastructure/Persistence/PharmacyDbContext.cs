@@ -201,6 +201,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         {
             entity.Property(x => x.Quantity).HasColumnName("QuantityAvailable");
             entity.Property(x => x.UnitPrice).HasColumnType("decimal(18,2)").HasColumnName("SellingPrice");
+            entity.Property(x => x.IsPriceVisibleToUsers).HasDefaultValue(true);
             entity.Property(x => x.ExpiryDateUtc).HasColumnType("date").HasColumnName("ExpiryDate");
             entity.Property(x => x.LastRestockedAtUtc).HasColumnType("datetime2");
             entity.Property(x => x.LowStockThreshold).HasDefaultValue(5);

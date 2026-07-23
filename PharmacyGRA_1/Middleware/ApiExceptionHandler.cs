@@ -17,7 +17,7 @@ public sealed class ApiExceptionHandler(
             KeyNotFoundException or FileNotFoundException =>
                 (StatusCodes.Status404NotFound, "Resource not found"),
             UnauthorizedAccessException =>
-                (StatusCodes.Status403Forbidden, "Access denied"),
+                (StatusCodes.Status401Unauthorized, "Authentication failed"),
             InvalidOperationException or ArgumentException =>
                 (StatusCodes.Status400BadRequest, "Invalid request"),
             _ =>
