@@ -62,7 +62,9 @@ public class JwtTokenGenerator(IOptions<JwtOptions> options) : IJwtTokenGenerato
                 FullName = user.FullName,
                 Roles = roles,
                 PharmacyProfileId = pharmacyProfileId,
-                OrganizationProfileId = organizationProfileId
+                OrganizationProfileId = organizationProfileId,
+                HasProfileImage = user.ProfileImageData is { Length: > 0 },
+                ProfileImageUpdatedAtUtc = user.ProfileImageUpdatedAtUtc
             }
         });
     }

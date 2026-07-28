@@ -4,5 +4,5 @@ namespace PharmacyProjectGRA.Application.Abstractions.Admin;
 
 public interface IAdminDashboardService
 {
-    Task<AdminDashboardDto> GetDashboardAsync(CancellationToken cancellationToken = default);
+    Task<AdminDashboardDto> GetDashboardAsync(int days = 7, CancellationToken cancellationToken = default);
 }

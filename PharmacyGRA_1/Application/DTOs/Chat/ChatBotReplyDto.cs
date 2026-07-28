@@ -16,4 +16,8 @@ public class ChatBotReplyDto
     public UserHealthCardDto? HealthCard { get; set; }
     public UserLocationContextDto? LocationContext { get; set; }
     public IReadOnlyList<ChatBotActionDto> SuggestedActions { get; set; } = [];
+    public string? AiEngine { get; set; }
+    public string? AiRetrievalConfidence { get; set; }
+    public bool RequiresPharmacist { get; set; }
+    public IReadOnlyList<SmartPharmacySourceDto> AiSources { get; set; } = [];
 }

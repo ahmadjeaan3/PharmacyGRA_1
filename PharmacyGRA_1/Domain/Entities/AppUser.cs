@@ -7,6 +7,9 @@ public class AppUser : IdentityUser<Guid>
     public string FullName { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public byte[]? ProfileImageData { get; set; }
+    public string? ProfileImageContentType { get; set; }
+    public DateTime? ProfileImageUpdatedAtUtc { get; set; }
     public double? CurrentLatitude { get; set; }
     public double? CurrentLongitude { get; set; }
     public double? CurrentLocationAccuracyMeters { get; set; }

@@ -37,6 +37,47 @@ public class AccountService(UserManager<AppUser> userManager) : IAccountService
         EnsureSucceeded(result);
     }
 
+    public async Task<AccountProfileDto> UpdateProfileImageAsync(
+        Guid userId,
+        byte[] imageData,
+        string contentType,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await GetUserAsync(userId, cancellationToken);
+        user.ProfileImageData = imageData;
+        user.ProfileImageContentType = contentType;
+        user.ProfileImageUpdatedAtUtc = DateTime.UtcNow;
+        EnsureSucceeded(await userManager.UpdateAsync(user));
+        return await MapAsync(user);
+    }
+
+    public async Task<AccountProfileDto> DeleteProfileImageAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await GetUserAsync(userId, cancellationToken);
+        user.ProfileImageData = null;
+        user.ProfileImageContentType = null;
+        user.ProfileImageUpdatedAtUtc = DateTime.UtcNow;
+        EnsureSucceeded(await userManager.UpdateAsync(user));
+        return await MapAsync(user);
+    }
+
+    public async Task<(byte[] Data, string ContentType)?> GetProfileImageAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var image = await userManager.Users
+            .AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(x => new { x.ProfileImageData, x.ProfileImageContentType })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return image?.ProfileImageData is { Length: > 0 }
+            ? (image.ProfileImageData, image.ProfileImageContentType ?? "image/jpeg")
+            : null;
+    }
+
     private async Task<AppUser> GetUserAsync(Guid userId, CancellationToken cancellationToken) =>
         await userManager.Users.FirstOrDefaultAsync(x => x.Id == userId, cancellationToken)
         ?? throw new KeyNotFoundException("Account was not found.");
@@ -49,7 +90,9 @@ public class AccountService(UserManager<AppUser> userManager) : IAccountService
         PhoneNumber = user.PhoneNumber,
         Roles = (await userManager.GetRolesAsync(user)).ToList(),
         IsActive = user.IsActive,
-        CreatedAtUtc = user.CreatedAtUtc
+        CreatedAtUtc = user.CreatedAtUtc,
+        HasProfileImage = user.ProfileImageData is { Length: > 0 },
+        ProfileImageUpdatedAtUtc = user.ProfileImageUpdatedAtUtc
     };
 
     private static void EnsureSucceeded(IdentityResult result)

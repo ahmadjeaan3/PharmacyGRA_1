@@ -14,8 +14,8 @@ public class AdminController(
 {
     [HttpGet("dashboard")]
     [ProducesResponseType(typeof(AdminDashboardDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetDashboard(CancellationToken cancellationToken) =>
-        await ExecuteAsync(async () => Ok(await adminDashboardService.GetDashboardAsync(cancellationToken)));
+    public async Task<IActionResult> GetDashboard([FromQuery] int days = 7, CancellationToken cancellationToken = default) =>
+        await ExecuteAsync(async () => Ok(await adminDashboardService.GetDashboardAsync(days, cancellationToken)));
 
     [HttpGet("pharmacies/pending")]
     [ProducesResponseType(typeof(IReadOnlyList<AdminPharmacyDto>), StatusCodes.Status200OK)]
