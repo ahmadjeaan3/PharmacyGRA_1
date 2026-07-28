@@ -30,6 +30,50 @@ public class AccountController(IAccountService accountService) : ControllerBase
             return NoContent();
         });
 
+    [HttpPut("me/avatar")]
+    [RequestSizeLimit(5 * 1024 * 1024)]
+    [ProducesResponseType(typeof(AccountProfileDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateAvatar(
+        [FromForm] IFormFile image,
+        CancellationToken cancellationToken)
+    {
+        if (image.Length == 0 || image.Length > 5 * 1024 * 1024)
+            return BadRequest(new { error = "Image size must be between 1 byte and 5 MB." });
+
+        var allowedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image/jpeg", "image/png", "image/webp"
+        };
+        if (!allowedTypes.Contains(image.ContentType))
+            return BadRequest(new { error = "Only JPG, PNG, and WebP images are allowed." });
+
+        await using var stream = image.OpenReadStream();
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, cancellationToken);
+        return await ExecuteAsync(async () => Ok(await accountService.UpdateProfileImageAsync(
+            GetCurrentUserId(),
+            buffer.ToArray(),
+            image.ContentType,
+            cancellationToken)));
+    }
+
+    [HttpDelete("me/avatar")]
+    [ProducesResponseType(typeof(AccountProfileDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> DeleteAvatar(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await accountService.DeleteProfileImageAsync(
+            GetCurrentUserId(), cancellationToken)));
+
+    [AllowAnonymous]
+    [HttpGet("avatar/{userId:guid}")]
+    [ResponseCache(Duration = 86400, Location = ResponseCacheLocation.Client)]
+    public async Task<IActionResult> GetAvatar(Guid userId, CancellationToken cancellationToken)
+    {
+        var image = await accountService.GetProfileImageAsync(userId, cancellationToken);
+        return image.HasValue
+            ? File(image.Value.Data, image.Value.ContentType)
+            : NotFound();
+    }
+
     private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)
     {
         try { return await action(); }

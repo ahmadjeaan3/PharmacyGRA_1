@@ -43,7 +43,11 @@ public class DonationsController(IDonationNetworkService donationNetworkService)
         }
         catch (UnauthorizedAccessException ex)
         {
-            return Unauthorized(new { error = ex.Message });
+            // The request already passed JWT authentication. Reaching this
+            // branch means the authenticated account is not allowed to use
+            // the operation (for example, it was deactivated), so returning
+            // 401 would incorrectly make the client discard a valid session.
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
     }
 

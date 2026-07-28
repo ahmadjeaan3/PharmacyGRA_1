@@ -8,10 +8,12 @@ namespace PharmacyProjectGRA.Infrastructure.Services;
 
 public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardService
 {
-    public async Task<AdminDashboardDto> GetDashboardAsync(CancellationToken cancellationToken = default)
+    public async Task<AdminDashboardDto> GetDashboardAsync(int days = 7, CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
         var sevenDaysAgo = now.AddDays(-7);
+        var normalizedDays = days is 1 or 7 or 30 or 90 ? days : 0;
+        DateTime? periodStart = normalizedDays == 0 ? null : now.AddDays(-normalizedDays);
 
         var totalUsers = await context.Users.CountAsync(cancellationToken);
         var activeUsers = await context.Users.CountAsync(x => x.IsActive, cancellationToken);
@@ -30,6 +32,7 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
             .Include(x => x.Medicine)
             .Include(x => x.User)
             .Include(x => x.PharmacyProfile)
+            .Where(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
@@ -63,7 +66,9 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
 
         var topSearchQueries = await context.SearchHistories
             .AsNoTracking()
-            .Where(x => !string.IsNullOrWhiteSpace(x.Query))
+            .Where(x =>
+                !string.IsNullOrWhiteSpace(x.Query) &&
+                (!periodStart.HasValue || x.SearchedAtUtc >= periodStart.Value))
             .GroupBy(x => x.Query)
             .Select(x => new AdminDashboardTopSearchDto
             {
@@ -92,12 +97,17 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
             AvailableMedicineRequests = allMedicineRequests.Count(x => MedicineRequestWorkflow.Normalize(x.Status) == MedicineRequestStatuses.Available),
             UnavailableMedicineRequests = allMedicineRequests.Count(x => MedicineRequestWorkflow.Normalize(x.Status) == MedicineRequestStatuses.Unavailable),
             CancelledMedicineRequests = allMedicineRequests.Count(x => MedicineRequestWorkflow.Normalize(x.Status) == MedicineRequestStatuses.Cancelled),
-            TotalDonationOffers = await context.MedicineDonationOffers.CountAsync(cancellationToken),
-            PendingDonationOffers = await context.MedicineDonationOffers.CountAsync(x => x.Status == DonationOfferStatuses.PendingReview, cancellationToken),
-            TotalAssistanceRequests = await context.MedicineAssistanceRequests.CountAsync(cancellationToken),
-            OpenAssistanceRequests = await context.MedicineAssistanceRequests.CountAsync(x => x.Status == MedicineAssistanceRequestStatuses.Open || x.Status == MedicineAssistanceRequestStatuses.UnderReview, cancellationToken),
-            TotalSearches = await context.SearchHistories.CountAsync(cancellationToken),
+            TotalDonationOffers = await context.MedicineDonationOffers.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
+            PendingDonationOffers = await context.MedicineDonationOffers.CountAsync(x => (!periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value) && x.Status == DonationOfferStatuses.PendingReview, cancellationToken),
+            TotalAssistanceRequests = await context.MedicineAssistanceRequests.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
+            OpenAssistanceRequests = await context.MedicineAssistanceRequests.CountAsync(x => (!periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value) && (x.Status == MedicineAssistanceRequestStatuses.Open || x.Status == MedicineAssistanceRequestStatuses.UnderReview), cancellationToken),
+            TotalSearches = await context.SearchHistories.CountAsync(x => !periodStart.HasValue || x.SearchedAtUtc >= periodStart.Value, cancellationToken),
             SearchesLast7Days = await context.SearchHistories.CountAsync(x => x.SearchedAtUtc >= sevenDaysAgo, cancellationToken),
+            PeriodDays = normalizedDays,
+            PeriodStartUtc = periodStart,
+            NewUsersInPeriod = await context.Users.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
+            NewPharmaciesInPeriod = await context.PharmacyProfiles.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
+            NewOrganizationsInPeriod = await context.OrganizationProfiles.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
             GeneratedAtUtc = now,
             RequestStatusCounts = requestStatusCounts,
             RecentMedicineRequests = recentMedicineRequests,

@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.DTOs.Locations;
@@ -14,7 +15,8 @@ public class SearchService(
     PharmacyDbContext context,
     IGooglePlacesService googlePlacesService,
     IPharmacyLocationCacheService pharmacyLocationCacheService,
-    IRankingService rankingService) : ISearchService
+    IRankingService rankingService,
+    ILogger<SearchService> logger) : ISearchService
 {
     public async Task<UserLocationContextDto> GetLocationContextAsync(
         Guid userId,
@@ -94,19 +96,17 @@ public class SearchService(
         UserMedicineSearchRequest request,
         CancellationToken cancellationToken = default)
     {
+        logger.LogInformation("Medicine search started for {UserId}: {Query}", userId, request.Query);
         var user = await GetTrackedUserAsync(userId, cancellationToken);
+        logger.LogInformation("Medicine search loaded user and location context.");
         var (latitude, longitude) = await ResolveLocationAsync(user, request.Latitude, request.Longitude, cancellationToken);
         var normalizedQuery = request.Query.Trim();
 
+        // Keep the inventory lookup intentionally flat. Loading the medicine,
+        // pharmacy, ratings and working hours in one graph caused the user search
+        // request to remain pending as the medicine catalogue grew.
         var inventoryItems = await context.InventoryItems
             .AsNoTracking()
-            .Include(x => x.Medicine)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.AppUser)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.Ratings)
-            .Include(x => x.PharmacyProfile)
-                .ThenInclude(x => x.WorkingHours)
             .Where(x =>
                 x.IsAvailable &&
                 x.Quantity > 0 &&
@@ -117,21 +117,57 @@ public class SearchService(
                 (x.Medicine.Name.Contains(normalizedQuery) ||
                  (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalizedQuery)) ||
                  (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalizedQuery))))
+            .Select(x => new
+            {
+                x.MedicineId,
+                x.PharmacyProfileId,
+                MedicineName = x.Medicine.Name,
+                x.Medicine.ScientificName,
+                x.Medicine.Manufacturer,
+                x.Medicine.DosageForm,
+                x.Medicine.Capacity,
+                x.Medicine.RequiresPrescription,
+                QuantityAvailable = x.Quantity,
+                SellingPrice = x.IsPriceVisibleToUsers ? (decimal?)x.UnitPrice : null
+            })
             .ToListAsync(cancellationToken);
+        logger.LogInformation("Medicine search inventory lookup returned {Count} rows.", inventoryItems.Count);
+
+        var pharmacyIds = inventoryItems
+            .Select(x => x.PharmacyProfileId)
+            .Distinct()
+            .ToList();
+
+        var pharmacies = pharmacyIds.Count == 0
+            ? new List<PharmacyProfile>()
+            : await context.PharmacyProfiles
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(x => x.AppUser)
+                .Include(x => x.Ratings)
+                .Include(x => x.WorkingHours)
+                .Where(x => pharmacyIds.Contains(x.Id))
+                .ToListAsync(cancellationToken);
+        logger.LogInformation("Medicine search pharmacy lookup returned {Count} rows.", pharmacies.Count);
+
+        var pharmaciesById = pharmacies.ToDictionary(
+            x => x.Id,
+            x => MapPharmacySummary(x, latitude, longitude));
 
         var results = inventoryItems
+            .Where(x => pharmaciesById.ContainsKey(x.PharmacyProfileId))
             .Select(x => new NearbyMedicineResultDto
             {
                 MedicineId = x.MedicineId,
-                MedicineName = x.Medicine.Name,
-                ScientificName = x.Medicine.ScientificName,
-                Manufacturer = x.Medicine.Manufacturer,
-                DosageForm = x.Medicine.DosageForm,
-                Capacity = x.Medicine.Capacity,
-                RequiresPrescription = x.Medicine.RequiresPrescription,
-                QuantityAvailable = x.Quantity,
-                SellingPrice = x.IsPriceVisibleToUsers ? x.UnitPrice : null,
-                Pharmacy = MapPharmacySummary(x.PharmacyProfile, latitude, longitude)
+                MedicineName = x.MedicineName,
+                ScientificName = x.ScientificName,
+                Manufacturer = x.Manufacturer,
+                DosageForm = x.DosageForm,
+                Capacity = x.Capacity,
+                RequiresPrescription = x.RequiresPrescription,
+                QuantityAvailable = x.QuantityAvailable,
+                SellingPrice = x.SellingPrice,
+                Pharmacy = pharmaciesById[x.PharmacyProfileId]
             })
             .Where(x => x.Pharmacy.DistanceMeters <= request.RadiusInMeters)
             .ToList();
@@ -151,6 +187,7 @@ public class SearchService(
             request.RadiusInMeters,
             rankedResults.Count,
             cancellationToken);
+        logger.LogInformation("Medicine search completed with {Count} results.", rankedResults.Count);
 
         return rankedResults;
     }

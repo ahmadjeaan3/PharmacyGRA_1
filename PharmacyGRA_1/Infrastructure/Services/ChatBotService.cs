@@ -15,7 +15,8 @@ namespace PharmacyProjectGRA.Infrastructure.Services;
 
 public partial class ChatBotService(
     PharmacyDbContext context,
-    IUserFeaturesService userFeaturesService) : IChatBotService
+    IUserFeaturesService userFeaturesService,
+    ISmartPharmacyBotClient smartPharmacyBotClient) : IChatBotService
 {
     private const string DefaultSessionTitle = "محادثة جديدة";
 
@@ -89,7 +90,7 @@ public partial class ChatBotService(
             CreatedAtUtc = now
         };
 
-        var response = await BuildBotResponseAsync(userId, sanitizedMessage, effectiveRequest, cancellationToken);
+        var response = await BuildBotResponseAsync(userId, session.Id, sanitizedMessage, effectiveRequest, cancellationToken);
 
         var botTimestamp = DateTime.UtcNow;
         var botMessage = new ChatMessage
@@ -128,7 +129,11 @@ public partial class ChatBotService(
             MedicineResults = response.MedicineResults,
             HealthCard = response.HealthCard,
             LocationContext = response.LocationContext,
-            SuggestedActions = response.SuggestedActions
+            SuggestedActions = response.SuggestedActions,
+            AiEngine = response.AiEngine,
+            AiRetrievalConfidence = response.AiRetrievalConfidence,
+            RequiresPharmacist = response.RequiresPharmacist,
+            AiSources = response.AiSources
         };
     }
 
@@ -158,6 +163,7 @@ public partial class ChatBotService(
 
     private async Task<InternalBotResponse> BuildBotResponseAsync(
         Guid userId,
+        Guid sessionId,
         string message,
         SendChatMessageRequest request,
         CancellationToken cancellationToken)
@@ -177,16 +183,88 @@ public partial class ChatBotService(
             ChatIntentTypes.HealthCard => await BuildHealthCardResponseAsync(userId, cancellationToken),
             ChatIntentTypes.EndSession => BuildEndSessionResponse(),
             ChatIntentTypes.NearestPharmacies => await BuildNearestPharmaciesResponseAsync(userId, message, request, cancellationToken),
-            ChatIntentTypes.MedicineSearch => await BuildMedicineSearchResponseAsync(userId, message, request, cancellationToken),
+            ChatIntentTypes.MedicineSearch => await BuildAiEnhancedMedicineSearchResponseAsync(userId, sessionId, message, request, cancellationToken),
             ChatIntentTypes.LocationHelp => request.Latitude.HasValue && request.Longitude.HasValue
                 ? await BuildLocationSavedResponseAsync(userId, request, cancellationToken)
                 : BuildLocationHelpResponse(),
             ChatIntentTypes.Greeting => BuildGreetingResponse(),
             _ => request.Latitude.HasValue && request.Longitude.HasValue
                 ? await BuildLocationSavedResponseAsync(userId, request, cancellationToken)
-                : BuildUnknownResponse()
+                : await BuildSmartPharmacyResponseAsync(sessionId, message, cancellationToken)
         };
     }
+
+    private async Task<InternalBotResponse> BuildAiEnhancedMedicineSearchResponseAsync(
+        Guid userId,
+        Guid sessionId,
+        string message,
+        SendChatMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var platformResponseTask = BuildMedicineSearchResponseAsync(userId, message, request, cancellationToken);
+        var aiResponseTask = smartPharmacyBotClient.AskAsync(message, sessionId.ToString("N"), cancellationToken);
+        await Task.WhenAll(platformResponseTask, aiResponseTask);
+
+        var platformResponse = await platformResponseTask;
+        var aiResponse = await aiResponseTask;
+        if (aiResponse is null || string.IsNullOrWhiteSpace(aiResponse.Answer))
+        {
+            return platformResponse;
+        }
+
+        var reply = platformResponse.MedicineResults.Count > 0
+            ? $"{aiResponse.Answer.Trim()}{Environment.NewLine}{Environment.NewLine}{platformResponse.ReplyMessage}"
+            : aiResponse.Answer.Trim();
+
+        return AddAiDetails(platformResponse, reply, aiResponse);
+    }
+
+    private async Task<InternalBotResponse> BuildSmartPharmacyResponseAsync(
+        Guid sessionId,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var aiResponse = await smartPharmacyBotClient.AskAsync(
+            message,
+            sessionId.ToString("N"),
+            cancellationToken);
+
+        if (aiResponse is null || string.IsNullOrWhiteSpace(aiResponse.Answer))
+        {
+            return BuildUnknownResponse();
+        }
+
+        return new InternalBotResponse
+        {
+            DetectedIntent = ChatIntentTypes.Unknown,
+            ReplyMessage = aiResponse.Answer.Trim(),
+            AiEngine = aiResponse.Engine,
+            AiRetrievalConfidence = aiResponse.RetrievalConfidence,
+            RequiresPharmacist = aiResponse.RequiresPharmacist,
+            AiSources = aiResponse.Sources
+        };
+    }
+
+    private static InternalBotResponse AddAiDetails(
+        InternalBotResponse platformResponse,
+        string replyMessage,
+        SmartPharmacyBotResponseDto aiResponse) =>
+        new()
+        {
+            DetectedIntent = platformResponse.DetectedIntent,
+            ReplyMessage = replyMessage,
+            RequiresLocation = platformResponse.RequiresLocation,
+            ShouldEndSession = platformResponse.ShouldEndSession,
+            NearbyPharmacies = platformResponse.NearbyPharmacies,
+            MedicineResults = platformResponse.MedicineResults,
+            HealthCard = platformResponse.HealthCard,
+            LocationContext = platformResponse.LocationContext,
+            SuggestedActions = platformResponse.SuggestedActions,
+            AiEngine = aiResponse.Engine,
+            AiRetrievalConfidence = aiResponse.RetrievalConfidence,
+            RequiresPharmacist = aiResponse.RequiresPharmacist,
+            AiSources = aiResponse.Sources
+        };
 
     private async Task<InternalBotResponse> BuildNearestPharmaciesResponseAsync(
         Guid userId,
@@ -1176,6 +1254,10 @@ public partial class ChatBotService(
         public UserHealthCardDto? HealthCard { get; init; }
         public UserLocationContextDto? LocationContext { get; init; }
         public IReadOnlyList<ChatBotActionDto> SuggestedActions { get; init; } = [];
+        public string? AiEngine { get; init; }
+        public string? AiRetrievalConfidence { get; init; }
+        public bool RequiresPharmacist { get; init; }
+        public IReadOnlyList<SmartPharmacySourceDto> AiSources { get; init; } = [];
     }
 }
 

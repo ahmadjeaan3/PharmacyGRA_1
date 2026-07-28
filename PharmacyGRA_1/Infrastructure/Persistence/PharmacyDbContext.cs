@@ -25,6 +25,10 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<MedicineRequest> MedicineRequests => Set<MedicineRequest>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<UserMedicalProfile> UserMedicalProfiles => Set<UserMedicalProfile>();
+    public DbSet<PrescriptionOrder> PrescriptionOrders => Set<PrescriptionOrder>();
+    public DbSet<PrescriptionOrderItem> PrescriptionOrderItems => Set<PrescriptionOrderItem>();
+    public DbSet<MedicationReminder> MedicationReminders => Set<MedicationReminder>();
+    public DbSet<HomeTickerItem> HomeTickerItems => Set<HomeTickerItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -282,6 +286,46 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAtUtc });
         });
 
+        builder.Entity<PrescriptionOrder>(entity =>
+        {
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.OriginalFileName).HasMaxLength(260);
+            entity.Property(x => x.ContentType).HasMaxLength(100);
+            entity.Property(x => x.FileHash).HasMaxLength(64);
+            entity.Property(x => x.WarningsSerialized).HasMaxLength(8000);
+            entity.Property(x => x.MatchPercentage).HasColumnType("decimal(5,2)");
+            entity.Property(x => x.PickupCode).HasMaxLength(20);
+            entity.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.PharmacyProfile).WithMany().HasForeignKey(x => x.PharmacyProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.PharmacyProfileId, x.Status });
+            entity.HasIndex(x => x.PickupCode);
+        });
+
+        builder.Entity<PrescriptionOrderItem>(entity =>
+        {
+            entity.Property(x => x.ExtractedName).HasMaxLength(500);
+            entity.Property(x => x.Strength).HasMaxLength(100);
+            entity.Property(x => x.DosageInstructions).HasMaxLength(1000);
+            entity.Property(x => x.ExtractionConfidence).HasColumnType("decimal(5,4)");
+            entity.HasOne(x => x.PrescriptionOrder).WithMany(x => x.Items).HasForeignKey(x => x.PrescriptionOrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Medicine).WithMany().HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.PrescriptionOrderId);
+        });
+
+        builder.Entity<MedicationReminder>(entity =>
+        {
+            entity.Property(x => x.MedicineName).HasMaxLength(500);
+            entity.Property(x => x.DosageInstructions).HasMaxLength(1000);
+            entity.Property(x => x.ReminderTime).HasColumnType("time");
+            entity.Property(x => x.StartDate).HasColumnType("date");
+            entity.Property(x => x.EndDate).HasColumnType("date");
+            entity.HasOne(x => x.PrescriptionOrder).WithMany(x => x.Reminders).HasForeignKey(x => x.PrescriptionOrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Medicine).WithMany().HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.UserId, x.IsActive, x.RefillDueAtUtc });
+        });
+
         builder.Entity<UserMedicalProfile>(entity =>
         {
             entity.ToTable("UserMedicalProfiles");
@@ -294,6 +338,19 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.EmergencyContactPhoneNumber).HasMaxLength(30);
             entity.Property(x => x.EmergencyNotes).HasMaxLength(1000);
             entity.HasIndex(x => x.UserId).IsUnique();
+        });
+
+        builder.Entity<HomeTickerItem>(entity =>
+        {
+            entity.ToTable("HomeTickerItems");
+            entity.Property(x => x.Type).HasMaxLength(30);
+            entity.Property(x => x.Title).HasMaxLength(150);
+            entity.Property(x => x.Message).HasMaxLength(500);
+            entity.HasOne(x => x.PharmacyProfile)
+                .WithMany()
+                .HasForeignKey(x => x.PharmacyProfileId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(x => new { x.IsActive, x.SortOrder });
         });
 
         builder.Entity<SearchHistory>(entity =>

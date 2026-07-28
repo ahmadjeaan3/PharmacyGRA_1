@@ -9,4 +9,6 @@ public class AccountProfileDto
     public IReadOnlyList<string> Roles { get; set; } = [];
     public bool IsActive { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+    public bool HasProfileImage { get; set; }
+    public DateTime? ProfileImageUpdatedAtUtc { get; set; }
 }

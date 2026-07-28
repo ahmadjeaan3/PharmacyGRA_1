@@ -224,6 +224,15 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("bit");
 
+                    b.Property<string>("ProfileImageContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("ProfileImageData")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTime?>("ProfileImageUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
 
@@ -367,6 +376,54 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("DonationCampaigns", (string)null);
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.HomeTickerItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("EndsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("PharmacyProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("StartsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PharmacyProfileId");
+
+                    b.HasIndex("IsActive", "SortOrder");
+
+                    b.ToTable("HomeTickerItems", (string)null);
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.InventoryItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -418,6 +475,65 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("InventoryItems");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicationReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DosageInstructions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastDoseReminderAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("MedicineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MedicineName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("PrescriptionOrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RefillDueAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("RefillNotificationSentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<TimeOnly>("ReminderTime")
+                        .HasColumnType("time");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MedicineId");
+
+                    b.HasIndex("PrescriptionOrderId");
+
+                    b.HasIndex("UserId", "IsActive", "RefillDueAtUtc");
+
+                    b.ToTable("MedicationReminders");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Medicine", b =>
@@ -994,6 +1110,125 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("Pharmacies", (string)null);
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CollectedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("DoseRemindersEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("FileHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<decimal>("MatchPercentage")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<Guid?>("PharmacyProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PickupCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("RefillReminderEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ReservedUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("WarningsSerialized")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PickupCode");
+
+                    b.HasIndex("PharmacyProfileId", "Status");
+
+                    b.HasIndex("UserId", "CreatedAtUtc");
+
+                    b.ToTable("PrescriptionOrders");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrderItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DosageInstructions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ExtractedName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("ExtractionConfidence")
+                        .HasColumnType("decimal(5,4)");
+
+                    b.Property<Guid?>("MedicineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PrescriptionOrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RequestedQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Strength")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MedicineId");
+
+                    b.HasIndex("PrescriptionOrderId");
+
+                    b.ToTable("PrescriptionOrderItems");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Rating", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1242,6 +1477,16 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("OrganizationProfile");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.HomeTickerItem", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", "PharmacyProfile")
+                        .WithMany()
+                        .HasForeignKey("PharmacyProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("PharmacyProfile");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.InventoryItem", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.Medicine", "Medicine")
@@ -1259,6 +1504,32 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("Medicine");
 
                     b.Navigation("PharmacyProfile");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicationReminder", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.Medicine", "Medicine")
+                        .WithMany()
+                        .HasForeignKey("MedicineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", "PrescriptionOrder")
+                        .WithMany("Reminders")
+                        .HasForeignKey("PrescriptionOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Medicine");
+
+                    b.Navigation("PrescriptionOrder");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineAssistanceRequest", b =>
@@ -1411,6 +1682,42 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("AppUser");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", "PharmacyProfile")
+                        .WithMany()
+                        .HasForeignKey("PharmacyProfileId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PharmacyProfile");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrderItem", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.Medicine", "Medicine")
+                        .WithMany()
+                        .HasForeignKey("MedicineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", "PrescriptionOrder")
+                        .WithMany("Items")
+                        .HasForeignKey("PrescriptionOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Medicine");
+
+                    b.Navigation("PrescriptionOrder");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Rating", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", "PharmacyProfile")
@@ -1531,6 +1838,13 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("Ratings");
 
                     b.Navigation("WorkingHours");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Reminders");
                 });
 #pragma warning restore 612, 618
         }

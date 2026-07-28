@@ -17,7 +17,12 @@ public static class DatabaseSeeder
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var adminAccountOptions = scope.ServiceProvider.GetRequiredService<IOptions<AdminAccountOptions>>().Value;
-        await context.Database.MigrateAsync(cancellationToken);
+        await ReconcileLegacyMigrationHistoryAsync(context, cancellationToken);
+        var dbOptions = scope.ServiceProvider.GetRequiredService<DbContextOptions<PharmacyDbContext>>();
+        await using (var migrationContext = new PharmacyDbContext(dbOptions))
+        {
+            await migrationContext.Database.MigrateAsync(cancellationToken);
+        }
         await EnsurePharmacyLocationCacheTableAsync(context, cancellationToken);
         await RemoveLeakedGoogleApiKeysFromCacheAsync(context, cancellationToken);
         await EnsureUserFeaturesSchemaAsync(context, cancellationToken);
@@ -31,6 +36,41 @@ public static class DatabaseSeeder
         }
 
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
+    }
+
+    private static async Task ReconcileLegacyMigrationHistoryAsync(
+        PharmacyDbContext context,
+        CancellationToken cancellationToken)
+    {
+        // Some development databases received the prescription tables through
+        // the schema compatibility bootstrap before their migrations were
+        // recorded. Record only migrations whose complete table set exists so
+        // EF does not attempt to create the same objects again.
+        const string sql = """
+            IF EXISTS (SELECT 1 FROM sys.tables WHERE [name] = N'PrescriptionOrders')
+               AND NOT EXISTS (
+                   SELECT 1 FROM [__EFMigrationsHistory]
+                   WHERE [MigrationId] = N'20260728091202_AddSmartPrescriptionWorkflow'
+               )
+            BEGIN
+                INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+                VALUES (N'20260728091202_AddSmartPrescriptionWorkflow', N'10.0.5');
+            END
+
+            IF EXISTS (SELECT 1 FROM sys.tables WHERE [name] = N'MedicationReminders')
+               AND COL_LENGTH('dbo.MedicationReminders', 'LastDoseReminderAtUtc') IS NOT NULL
+               AND COL_LENGTH('dbo.MedicationReminders', 'RefillNotificationSentAtUtc') IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM [__EFMigrationsHistory]
+                   WHERE [MigrationId] = N'20260728092820_AddPrescriptionReminderDelivery'
+               )
+            BEGIN
+                INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+                VALUES (N'20260728092820_AddPrescriptionReminderDelivery', N'10.0.5');
+            END
+            """;
+
+        await context.Database.ExecuteSqlRawAsync(sql, cancellationToken);
     }
 
     private static async Task EnsureAdminAccountAsync(UserManager<AppUser> userManager, AdminAccountOptions options)

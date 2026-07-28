@@ -20,6 +20,7 @@ using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
+using PharmacyProjectGRA.Application.Abstractions.Prescriptions;
 using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
@@ -68,6 +69,15 @@ public static class DependencyInjectionExtensions
                 "Routing:BaseUrl must be an absolute HTTPS URL.")
             .Validate(options => options.Profile is "driving" or "cycling" or "walking", "Routing:Profile is invalid.")
             .Validate(options => options.TimeoutSeconds is >= 3 and <= 60, "Routing:TimeoutSeconds must be between 3 and 60.")
+            .ValidateOnStart();
+        services.AddOptions<SmartPharmacyBotOptions>()
+            .Bind(configuration.GetSection(SmartPharmacyBotOptions.SectionName))
+            .Validate(options => !options.Enabled ||
+                (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+                 (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)),
+                "SmartPharmacyBot:BaseUrl must be an absolute HTTP or HTTPS URL.")
+            .Validate(options => options.TimeoutSeconds is >= 5 and <= 300,
+                "SmartPharmacyBot:TimeoutSeconds must be between 5 and 300.")
             .ValidateOnStart();
         services.AddOptions<AdminAccountOptions>()
             .Bind(configuration.GetSection(AdminAccountOptions.SectionName))
@@ -197,6 +207,24 @@ public static class DependencyInjectionExtensions
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PharmacyProjectGRA/1.0");
             client.Timeout = TimeSpan.FromSeconds(routing.TimeoutSeconds);
         }).RemoveAllLoggers();
+        services.AddHttpClient<ISmartPharmacyBotClient, SmartPharmacyBotClient>((serviceProvider, client) =>
+        {
+            var smartBot = serviceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<SmartPharmacyBotOptions>>()
+                .Value;
+            client.BaseAddress = new Uri($"{smartBot.BaseUrl.TrimEnd('/')}/");
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(smartBot.TimeoutSeconds);
+        }).RemoveAllLoggers();
+        services.AddHttpClient<IPrescriptionExtractionClient, PrescriptionExtractionClient>((serviceProvider, client) =>
+        {
+            var smartBot = serviceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<SmartPharmacyBotOptions>>()
+                .Value;
+            client.BaseAddress = new Uri($"{smartBot.BaseUrl.TrimEnd('/')}/");
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(smartBot.TimeoutSeconds);
+        }).RemoveAllLoggers();
 
         services.AddSwaggerGen(options =>
         {
@@ -245,7 +273,9 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IRankingService, RankingService>();
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IPharmacyManagementService, PharmacyManagementService>();
+        services.AddScoped<IPrescriptionWorkflowService, PrescriptionWorkflowService>();
         services.AddScoped<IUserFeaturesService, UserFeaturesService>();
+        services.AddHostedService<PrescriptionMaintenanceWorker>();
 
         return services;
     }

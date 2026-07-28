@@ -23,6 +23,11 @@ public class AdminDashboardDto
     public int OpenAssistanceRequests { get; set; }
     public int TotalSearches { get; set; }
     public int SearchesLast7Days { get; set; }
+    public int PeriodDays { get; set; }
+    public DateTime? PeriodStartUtc { get; set; }
+    public int NewUsersInPeriod { get; set; }
+    public int NewPharmaciesInPeriod { get; set; }
+    public int NewOrganizationsInPeriod { get; set; }
     public DateTime GeneratedAtUtc { get; set; }
     public IReadOnlyList<AdminDashboardRequestStatusCountDto> RequestStatusCounts { get; set; } = [];
     public IReadOnlyList<AdminDashboardRecentMedicineRequestDto> RecentMedicineRequests { get; set; } = [];
