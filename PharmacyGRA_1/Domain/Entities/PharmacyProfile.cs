@@ -28,4 +28,5 @@ public class PharmacyProfile : BaseEntity
     public ICollection<WorkingHour> WorkingHours { get; set; } = [];
     public ICollection<Rating> Ratings { get; set; } = [];
     public ICollection<MedicineRequest> MedicineRequests { get; set; } = [];
+    public ICollection<MedicineDonationOffer> ReviewedDonationOffers { get; set; } = [];
 }

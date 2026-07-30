@@ -28,6 +28,13 @@ public class AuthController(IAuthService authService) : ControllerBase
         var response = await authService.RegisterOrganizationAsync(request, cancellationToken);
         return Ok(response);
     }
+    [HttpPost("register/warehouse")]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> RegisterWarehouse([FromBody] RegisterWarehouseRequest request, CancellationToken cancellationToken)
+    {
+        var response = await authService.RegisterWarehouseAsync(request, cancellationToken);
+        return Ok(response);
+    }
     [HttpPost("login")]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)

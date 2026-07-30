@@ -130,13 +130,55 @@ public class AuthService(
         return await jwtTokenGenerator.GenerateAsync(user, roles, null, organizationProfile.Id, cancellationToken);
     }
 
+    public async Task<AuthResponse> RegisterWarehouseAsync(RegisterWarehouseRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            FullName = request.FullName.Trim(),
+            Email = request.Email.Trim(),
+            UserName = request.Email.Trim(),
+            PhoneNumber = request.PhoneNumber?.Trim(),
+            EmailConfirmed = true,
+            PhoneNumberConfirmed = !string.IsNullOrWhiteSpace(request.PhoneNumber)
+        };
+        var result = await userManager.CreateAsync(user, request.Password);
+        if (!result.Succeeded) throw CreateValidationException(result);
+        await userManager.AddToRoleAsync(user, ApplicationRoles.Warehouse);
+        var profile = new WarehouseProfile
+        {
+            AppUserId = user.Id,
+            WarehouseName = request.WarehouseName.Trim(),
+            LicenseNumber = request.LicenseNumber.Trim(),
+            City = request.City.Trim(),
+            Area = request.Area.Trim(),
+            Address = request.Address.Trim(),
+            Description = request.Description?.Trim(),
+            Latitude = request.Latitude,
+            Longitude = request.Longitude,
+            MinimumOrderAmount = request.MinimumOrderAmount,
+            DeliveryFee = request.DeliveryFee,
+            IsApproved = false
+        };
+        context.WarehouseProfiles.Add(profile);
+        await context.SaveChangesAsync(cancellationToken);
+        var roles = (await userManager.GetRolesAsync(user)).ToList();
+        return await jwtTokenGenerator.GenerateAsync(user, roles, null, null, cancellationToken);
+    }
+
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var user = await userManager.Users
             .Include(x => x.PharmacyProfile)
             .Include(x => x.OrganizationProfile)
+            .Include(x => x.WarehouseProfile)
             .FirstOrDefaultAsync(x => x.Email == request.Email.Trim(), cancellationToken)
             ?? throw new UnauthorizedAccessException("Invalid email or password.");
+
+        if (!user.IsActive)
+        {
+            throw new UnauthorizedAccessException("This account has been suspended by platform administration.");
+        }
 
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (!signInResult.Succeeded)

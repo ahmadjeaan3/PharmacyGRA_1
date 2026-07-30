@@ -14,8 +14,10 @@ public class PrescriptionsController(IPrescriptionWorkflowService service) : Con
 {
     [HttpPost("analyze")]
     [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> Analyze([FromForm] IFormFile file, CancellationToken cancellationToken)
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> Analyze([FromForm] AnalyzePrescriptionRequest request, CancellationToken cancellationToken)
     {
+        var file = request.File;
         if (file is null || file.Length == 0) return BadRequest(new { error = "Prescription file is required." });
         try
         {
@@ -76,4 +78,9 @@ public class PrescriptionsController(IPrescriptionWorkflowService service) : Con
 
     private Guid UserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var value)
         ? value : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
+}
+
+public sealed class AnalyzePrescriptionRequest
+{
+    public required IFormFile File { get; init; }
 }

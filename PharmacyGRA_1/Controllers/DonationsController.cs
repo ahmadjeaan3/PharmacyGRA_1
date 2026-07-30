@@ -11,6 +11,12 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [Authorize(Roles = "User")]
 public class DonationsController(IDonationNetworkService donationNetworkService) : ControllerBase
 {
+    [HttpGet("verification-pharmacies")]
+    public async Task<IActionResult> GetVerificationPharmacies(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await donationNetworkService.GetVerificationPharmaciesAsync(
+            GetCurrentUserId(),
+            cancellationToken)));
+
     [HttpPost("offers")]
     public async Task<IActionResult> CreateDonationOffer([FromBody] CreateMedicineDonationOfferRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await donationNetworkService.CreateDonationOfferAsync(GetCurrentUserId(), request, cancellationToken)));

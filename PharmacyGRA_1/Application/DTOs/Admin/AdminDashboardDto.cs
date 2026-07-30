@@ -10,6 +10,9 @@ public class AdminDashboardDto
     public int TotalOrganizations { get; set; }
     public int ApprovedOrganizations { get; set; }
     public int PendingOrganizations { get; set; }
+    public int TotalWarehouses { get; set; }
+    public int ApprovedWarehouses { get; set; }
+    public int PendingWarehouses { get; set; }
     public int PendingOrganizationVerifications { get; set; }
     public int TotalMedicineRequests { get; set; }
     public int ActiveMedicineRequests { get; set; }
@@ -28,6 +31,7 @@ public class AdminDashboardDto
     public int NewUsersInPeriod { get; set; }
     public int NewPharmaciesInPeriod { get; set; }
     public int NewOrganizationsInPeriod { get; set; }
+    public int NewWarehousesInPeriod { get; set; }
     public DateTime GeneratedAtUtc { get; set; }
     public IReadOnlyList<AdminDashboardRequestStatusCountDto> RequestStatusCounts { get; set; } = [];
     public IReadOnlyList<AdminDashboardRecentMedicineRequestDto> RecentMedicineRequests { get; set; } = [];

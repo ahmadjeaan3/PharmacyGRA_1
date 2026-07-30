@@ -1,4 +1,5 @@
 using PharmacyProjectGRA.Api.Extensions;
+using PharmacyProjectGRA.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +28,7 @@ if (!app.Environment.IsDevelopment())
 app.UseCors("FrontendApp");
 app.UseRateLimiter();
 app.UseAuthentication();
+app.UseMiddleware<ActiveAccountMiddleware>();
 app.UseAuthorization();
 app.MapControllers();
 

@@ -42,4 +42,5 @@ public class AdminAccountDetailsDto : AdminAccountSummaryDto
 public class UpdateAdminAccountStatusRequest
 {
     public bool IsActive { get; set; }
+    public string? Reason { get; set; }
 }

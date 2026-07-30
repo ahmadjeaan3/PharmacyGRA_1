@@ -12,6 +12,7 @@ public static class NotificationTypes
     public const string DonationOfferReviewed = "DonationOfferReviewed";
     public const string AssistanceRequestCreated = "AssistanceRequestCreated";
     public const string AssistanceRequestUpdated = "AssistanceRequestUpdated";
+    public const string AccountStatusUpdated = "AccountStatusUpdated";
     public static readonly IReadOnlyCollection<string> All =
     [
         MedicineRequestCreated,
@@ -23,6 +24,7 @@ public static class NotificationTypes
         DonationOfferCreated,
         DonationOfferReviewed,
         AssistanceRequestCreated,
-        AssistanceRequestUpdated
+        AssistanceRequestUpdated,
+        AccountStatusUpdated
     ];
 }

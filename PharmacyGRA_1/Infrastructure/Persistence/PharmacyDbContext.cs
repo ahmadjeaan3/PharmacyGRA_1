@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
 
 namespace PharmacyProjectGRA.Infrastructure.Persistence;
@@ -29,6 +30,17 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<PrescriptionOrderItem> PrescriptionOrderItems => Set<PrescriptionOrderItem>();
     public DbSet<MedicationReminder> MedicationReminders => Set<MedicationReminder>();
     public DbSet<HomeTickerItem> HomeTickerItems => Set<HomeTickerItem>();
+    public DbSet<WarehouseProfile> WarehouseProfiles => Set<WarehouseProfile>();
+    public DbSet<WarehouseRepresentativeProfile> WarehouseRepresentativeProfiles => Set<WarehouseRepresentativeProfile>();
+    public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
+    public DbSet<PharmacySupplyOrder> PharmacySupplyOrders => Set<PharmacySupplyOrder>();
+    public DbSet<PharmacySupplyOrderItem> PharmacySupplyOrderItems => Set<PharmacySupplyOrderItem>();
+    public DbSet<DeliveryShipment> DeliveryShipments => Set<DeliveryShipment>();
+    public DbSet<DeliveryTrackingEvent> DeliveryTrackingEvents => Set<DeliveryTrackingEvent>();
+    public DbSet<SupplyInvoice> SupplyInvoices => Set<SupplyInvoice>();
+    public DbSet<SupplyPayment> SupplyPayments => Set<SupplyPayment>();
+    public DbSet<SupplyReturn> SupplyReturns => Set<SupplyReturn>();
+    public DbSet<MedicineRecall> MedicineRecalls => Set<MedicineRecall>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -51,6 +63,16 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .WithOne(x => x.AppUser)
                 .HasForeignKey<OrganizationProfile>(x => x.AppUserId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.WarehouseProfile)
+                .WithOne(x => x.AppUser)
+                .HasForeignKey<WarehouseProfile>(x => x.AppUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.RepresentativeProfile)
+                .WithOne(x => x.AppUser)
+                .HasForeignKey<WarehouseRepresentativeProfile>(x => x.AppUserId)
+                .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(x => x.MedicalProfile)
                 .WithOne(x => x.User)
@@ -136,8 +158,12 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.ToTable("MedicineDonationOffers");
             entity.Property(x => x.ExpiryDateUtc).HasColumnType("date");
             entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.PharmacyReviewStatus)
+                .HasMaxLength(50)
+                .HasDefaultValue(DonationPharmacyReviewStatuses.Pending);
             entity.Property(x => x.Notes).HasMaxLength(1000);
             entity.Property(x => x.ReviewNote).HasMaxLength(1000);
+            entity.Property(x => x.PharmacyReviewNote).HasMaxLength(1000);
             entity.HasOne(x => x.DonorUser)
                 .WithMany(x => x.DonationOffers)
                 .HasForeignKey(x => x.DonorUserId)
@@ -154,9 +180,14 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .WithMany(x => x.DonationOffers)
                 .HasForeignKey(x => x.DonationCampaignId)
                 .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(x => x.ReviewingPharmacyProfile)
+                .WithMany(x => x.ReviewedDonationOffers)
+                .HasForeignKey(x => x.ReviewingPharmacyProfileId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => new { x.DonorUserId, x.CreatedAtUtc });
             entity.HasIndex(x => new { x.TargetOrganizationProfileId, x.Status });
             entity.HasIndex(x => new { x.DonationCampaignId, x.Status });
+            entity.HasIndex(x => new { x.ReviewingPharmacyProfileId, x.PharmacyReviewStatus });
         });
 
         builder.Entity<MedicineAssistanceRequest>(entity =>
@@ -351,6 +382,146 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .HasForeignKey(x => x.PharmacyProfileId)
                 .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(x => new { x.IsActive, x.SortOrder });
+        });
+
+        builder.Entity<WarehouseProfile>(entity =>
+        {
+            entity.ToTable("Warehouses");
+            entity.Property(x => x.WarehouseName).HasMaxLength(200);
+            entity.Property(x => x.LicenseNumber).HasMaxLength(100);
+            entity.Property(x => x.City).HasMaxLength(100);
+            entity.Property(x => x.Area).HasMaxLength(100);
+            entity.Property(x => x.Address).HasMaxLength(300);
+            entity.Property(x => x.MinimumOrderAmount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.DeliveryFee).HasColumnType("decimal(18,2)");
+            entity.HasIndex(x => x.AppUserId).IsUnique();
+            entity.HasIndex(x => new { x.IsApproved, x.City });
+        });
+
+        builder.Entity<WarehouseRepresentativeProfile>(entity =>
+        {
+            entity.ToTable("WarehouseRepresentatives");
+            entity.Property(x => x.EmployeeCode).HasMaxLength(50);
+            entity.Property(x => x.VehiclePlateNumber).HasMaxLength(50);
+            entity.Property(x => x.WorkingDays).HasMaxLength(30);
+            entity.Property(x => x.ShiftStart).HasColumnType("time");
+            entity.Property(x => x.ShiftEnd).HasColumnType("time");
+            entity.Property(x => x.AvailabilityNote).HasMaxLength(300);
+            entity.HasOne(x => x.WarehouseProfile).WithMany(x => x.Representatives)
+                .HasForeignKey(x => x.WarehouseProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.AppUserId).IsUnique();
+            entity.HasIndex(x => new { x.WarehouseProfileId, x.EmployeeCode }).IsUnique();
+        });
+
+        builder.Entity<MedicineBatch>(entity =>
+        {
+            entity.Property(x => x.BatchNumber).HasMaxLength(100);
+            entity.Property(x => x.PurchasePrice).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.WholesalePrice).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.ProductionDateUtc).HasColumnType("date");
+            entity.Property(x => x.ExpiryDateUtc).HasColumnType("date");
+            entity.Property(x => x.StorageLocation).HasMaxLength(100);
+            entity.HasOne(x => x.WarehouseProfile).WithMany(x => x.MedicineBatches)
+                .HasForeignKey(x => x.WarehouseProfileId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Medicine).WithMany().HasForeignKey(x => x.MedicineId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.WarehouseProfileId, x.MedicineId, x.BatchNumber }).IsUnique();
+            entity.HasIndex(x => new { x.WarehouseProfileId, x.ExpiryDateUtc, x.IsActive });
+        });
+
+        builder.Entity<PharmacySupplyOrder>(entity =>
+        {
+            entity.Property(x => x.OrderCode).HasMaxLength(50);
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.PharmacyNote).HasMaxLength(1000);
+            entity.Property(x => x.WarehouseNote).HasMaxLength(1000);
+            entity.Property(x => x.Subtotal).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.DeliveryFee).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.TotalAmount).HasColumnType("decimal(18,2)");
+            entity.HasOne(x => x.PharmacyProfile).WithMany().HasForeignKey(x => x.PharmacyProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.WarehouseProfile).WithMany(x => x.SupplyOrders).HasForeignKey(x => x.WarehouseProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.OrderCode).IsUnique();
+            entity.HasIndex(x => new { x.WarehouseProfileId, x.Status, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.PharmacyProfileId, x.CreatedAtUtc });
+        });
+
+        builder.Entity<PharmacySupplyOrderItem>(entity =>
+        {
+            entity.Property(x => x.UnitPrice).HasColumnType("decimal(18,2)");
+            entity.HasOne(x => x.PharmacySupplyOrder).WithMany(x => x.Items).HasForeignKey(x => x.PharmacySupplyOrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Medicine).WithMany().HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.MedicineBatch).WithMany().HasForeignKey(x => x.MedicineBatchId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<SupplyInvoice>(entity =>
+        {
+            entity.Property(x => x.InvoiceNumber).HasMaxLength(50);
+            entity.Property(x => x.Status).HasMaxLength(30);
+            entity.Property(x => x.PaymentStatus).HasMaxLength(30);
+            entity.Property(x => x.PaymentMethod).HasMaxLength(30);
+            entity.Property(x => x.Subtotal).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.DeliveryFee).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.DiscountAmount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.TaxAmount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.TotalAmount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.PaidAmount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.WarehouseNote).HasMaxLength(1000);
+            entity.Property(x => x.PharmacyNote).HasMaxLength(1000);
+            entity.HasOne(x => x.PharmacySupplyOrder).WithOne(x => x.Invoice)
+                .HasForeignKey<SupplyInvoice>(x => x.PharmacySupplyOrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => x.InvoiceNumber).IsUnique();
+            entity.HasIndex(x => new { x.PaymentStatus, x.DueAtUtc });
+        });
+
+        builder.Entity<SupplyPayment>(entity =>
+        {
+            entity.Property(x => x.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.Method).HasMaxLength(30);
+            entity.Property(x => x.Status).HasMaxLength(30);
+            entity.Property(x => x.ReferenceNumber).HasMaxLength(100);
+            entity.Property(x => x.Note).HasMaxLength(1000);
+            entity.HasOne(x => x.SupplyInvoice).WithMany(x => x.Payments)
+                .HasForeignKey(x => x.SupplyInvoiceId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.SupplyInvoiceId, x.PaidAtUtc });
+        });
+
+        builder.Entity<DeliveryShipment>(entity =>
+        {
+            entity.Property(x => x.ShipmentCode).HasMaxLength(50);
+            entity.Property(x => x.PickupQrToken).HasMaxLength(100);
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.HasOne(x => x.PharmacySupplyOrder).WithOne(x => x.Shipment).HasForeignKey<DeliveryShipment>(x => x.PharmacySupplyOrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.RepresentativeProfile).WithMany().HasForeignKey(x => x.RepresentativeProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.ShipmentCode).IsUnique();
+            entity.HasIndex(x => x.PickupQrToken).IsUnique();
+        });
+
+        builder.Entity<DeliveryTrackingEvent>(entity =>
+        {
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.Note).HasMaxLength(1000);
+            entity.HasOne(x => x.DeliveryShipment).WithMany(x => x.TrackingEvents).HasForeignKey(x => x.DeliveryShipmentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.DeliveryShipmentId, x.CreatedAtUtc });
+        });
+
+        builder.Entity<SupplyReturn>(entity =>
+        {
+            entity.Property(x => x.Reason).HasMaxLength(1000);
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.ReviewNote).HasMaxLength(1000);
+            entity.HasOne(x => x.PharmacySupplyOrder).WithMany().HasForeignKey(x => x.PharmacySupplyOrderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.PharmacySupplyOrderItem).WithMany().HasForeignKey(x => x.PharmacySupplyOrderItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<MedicineRecall>(entity =>
+        {
+            entity.Property(x => x.Reason).HasMaxLength(2000);
+            entity.Property(x => x.Severity).HasMaxLength(30);
+            entity.Property(x => x.Status).HasMaxLength(30);
+            entity.HasOne(x => x.WarehouseProfile).WithMany().HasForeignKey(x => x.WarehouseProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.MedicineBatch).WithMany().HasForeignKey(x => x.MedicineBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.WarehouseProfileId, x.Status, x.CreatedAtUtc });
         });
 
         builder.Entity<SearchHistory>(entity =>

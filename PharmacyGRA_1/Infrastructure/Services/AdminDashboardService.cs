@@ -21,6 +21,8 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
         var approvedPharmacies = await context.PharmacyProfiles.CountAsync(x => x.IsApproved, cancellationToken);
         var totalOrganizations = await context.OrganizationProfiles.CountAsync(cancellationToken);
         var approvedOrganizations = await context.OrganizationProfiles.CountAsync(x => x.IsApproved, cancellationToken);
+        var totalWarehouses = await context.WarehouseProfiles.CountAsync(cancellationToken);
+        var approvedWarehouses = await context.WarehouseProfiles.CountAsync(x => x.IsApproved, cancellationToken);
         var pendingOrganizationVerifications = await context.OrganizationProfiles.CountAsync(
             x => x.VerificationStatus == OrganizationVerificationStatuses.PendingDocuments ||
                  x.VerificationStatus == OrganizationVerificationStatuses.PendingReview ||
@@ -90,6 +92,9 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
             TotalOrganizations = totalOrganizations,
             ApprovedOrganizations = approvedOrganizations,
             PendingOrganizations = totalOrganizations - approvedOrganizations,
+            TotalWarehouses = totalWarehouses,
+            ApprovedWarehouses = approvedWarehouses,
+            PendingWarehouses = totalWarehouses - approvedWarehouses,
             PendingOrganizationVerifications = pendingOrganizationVerifications,
             TotalMedicineRequests = allMedicineRequests.Count,
             ActiveMedicineRequests = allMedicineRequests.Count(x => MedicineRequestWorkflow.IsActiveStatus(x.Status)),
@@ -108,6 +113,7 @@ public class AdminDashboardService(PharmacyDbContext context) : IAdminDashboardS
             NewUsersInPeriod = await context.Users.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
             NewPharmaciesInPeriod = await context.PharmacyProfiles.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
             NewOrganizationsInPeriod = await context.OrganizationProfiles.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
+            NewWarehousesInPeriod = await context.WarehouseProfiles.CountAsync(x => !periodStart.HasValue || x.CreatedAtUtc >= periodStart.Value, cancellationToken),
             GeneratedAtUtc = now,
             RequestStatusCounts = requestStatusCounts,
             RecentMedicineRequests = recentMedicineRequests,

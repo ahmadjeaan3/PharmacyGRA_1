@@ -17,6 +17,8 @@ public class AppUser : IdentityUser<Guid>
     public DateTime? LastLocationUpdatedAtUtc { get; set; }
     public PharmacyProfile? PharmacyProfile { get; set; }
     public OrganizationProfile? OrganizationProfile { get; set; }
+    public WarehouseProfile? WarehouseProfile { get; set; }
+    public WarehouseRepresentativeProfile? RepresentativeProfile { get; set; }
     public UserMedicalProfile? MedicalProfile { get; set; }
     public ICollection<SearchHistory> SearchHistories { get; set; } = [];
     public ICollection<Rating> Ratings { get; set; } = [];

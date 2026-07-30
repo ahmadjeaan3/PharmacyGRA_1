@@ -43,6 +43,15 @@ public class AdminController(
         CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await adminManagementService.UpdateOrganizationApprovalAsync(organizationId, request, cancellationToken)));
 
+    [HttpGet("warehouses/pending")]
+    public async Task<IActionResult> GetPendingWarehouses(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await adminManagementService.GetPendingWarehousesAsync(cancellationToken)));
+
+    [HttpPut("warehouses/{warehouseId:guid}/approval")]
+    public async Task<IActionResult> UpdateWarehouseApproval(
+        Guid warehouseId, [FromBody] UpdateWarehouseApprovalRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await adminManagementService.UpdateWarehouseApprovalAsync(warehouseId, request, cancellationToken)));
+
     [HttpGet("organizations/{organizationId:guid}/verification")]
     [ProducesResponseType(typeof(AdminOrganizationVerificationDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetOrganizationVerification(Guid organizationId, CancellationToken cancellationToken) =>
