@@ -16,12 +16,14 @@ using PharmacyProjectGRA.Application.Abstractions.Account;
 using PharmacyProjectGRA.Application.Abstractions.Chat;
 using PharmacyProjectGRA.Application.Abstractions.Donations;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
+using PharmacyProjectGRA.Application.Abstractions.Intelligence;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Organizations;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.Abstractions.Prescriptions;
 using PharmacyProjectGRA.Application.Abstractions.Search;
+using PharmacyProjectGRA.Application.Abstractions.SupplyChain;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
 using PharmacyProjectGRA.Application.Validators.Auth;
@@ -225,6 +227,15 @@ public static class DependencyInjectionExtensions
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(smartBot.TimeoutSeconds);
         }).RemoveAllLoggers();
+        services.AddHttpClient<IPharmacyIntelligenceClient, PharmacyIntelligenceClient>((serviceProvider, client) =>
+        {
+            var smartBot = serviceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<SmartPharmacyBotOptions>>()
+                .Value;
+            client.BaseAddress = new Uri($"{smartBot.BaseUrl.TrimEnd('/')}/");
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(smartBot.TimeoutSeconds);
+        }).RemoveAllLoggers();
 
         services.AddSwaggerGen(options =>
         {
@@ -264,6 +275,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IAdminDashboardService, AdminDashboardService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IDonationNetworkService, DonationNetworkService>();
+        services.AddScoped<ISupplyChainService, SupplyChainService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
         services.AddScoped<INotificationService, NotificationService>();

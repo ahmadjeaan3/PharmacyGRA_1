@@ -171,42 +171,77 @@ public class UserFeaturesService(
         UserNearestPharmacyRouteRequest request,
         CancellationToken cancellationToken = default)
     {
-        var locationContext = await searchService.GetLocationContextAsync(
-            userId,
-            new UserNearbyPharmaciesRequest
-            {
-                Latitude = request.Latitude,
-                Longitude = request.Longitude,
-                RadiusInMeters = request.RadiusInMeters,
-                Take = 3,
-                ExternalTake = 3,
-                IncludeExternalFallback = true,
-                SortBy = SearchSortByOptions.Distance
-            },
-            cancellationToken);
+        UserNearbyPharmacyMapItemDto nearestPharmacy;
+        double originLatitude;
+        double originLongitude;
 
-        var nearestPharmacy = locationContext.MapMarkers.FirstOrDefault()
-            ?? throw new InvalidOperationException("No nearby pharmacies were found.");
+        if (request.PharmacyId.HasValue)
+        {
+            var user = await GetTrackedUserAsync(userId, cancellationToken);
+            (originLatitude, originLongitude) = await ResolveLocationAsync(
+                user,
+                request.Latitude,
+                request.Longitude,
+                cancellationToken);
+
+            var pharmacy = await context.PharmacyProfiles
+                .AsNoTracking()
+                .Include(x => x.AppUser)
+                .Include(x => x.Ratings)
+                .Include(x => x.WorkingHours)
+                .FirstOrDefaultAsync(
+                    x => x.Id == request.PharmacyId.Value &&
+                         x.IsApproved &&
+                         x.AppUser.IsActive &&
+                         x.Latitude.HasValue &&
+                         x.Longitude.HasValue,
+                    cancellationToken)
+                ?? throw new KeyNotFoundException("Pharmacy location was not found.");
+
+            nearestPharmacy = MapRegisteredPharmacyMarker(
+                MapPharmacySummary(pharmacy, originLatitude, originLongitude));
+        }
+        else
+        {
+            var locationContext = await searchService.GetLocationContextAsync(
+                userId,
+                new UserNearbyPharmaciesRequest
+                {
+                    Latitude = request.Latitude,
+                    Longitude = request.Longitude,
+                    RadiusInMeters = request.RadiusInMeters,
+                    Take = 3,
+                    ExternalTake = 3,
+                    IncludeExternalFallback = true,
+                    SortBy = SearchSortByOptions.Distance
+                },
+                cancellationToken);
+
+            originLatitude = locationContext.Latitude;
+            originLongitude = locationContext.Longitude;
+            nearestPharmacy = locationContext.MapMarkers.FirstOrDefault()
+                ?? throw new InvalidOperationException("No nearby pharmacies were found.");
+        }
 
         var route = await routingService.GetDrivingRouteAsync(
-            locationContext.Latitude,
-            locationContext.Longitude,
+            originLatitude,
+            originLongitude,
             nearestPharmacy.Latitude,
             nearestPharmacy.Longitude,
             cancellationToken);
 
         return new UserNearestPharmacyRouteDto
         {
-            OriginLatitude = locationContext.Latitude,
-            OriginLongitude = locationContext.Longitude,
+            OriginLatitude = originLatitude,
+            OriginLongitude = originLongitude,
             Pharmacy = nearestPharmacy,
             RouteAvailable = route is not null,
             DistanceMeters = route?.DistanceMeters ?? nearestPharmacy.DistanceMeters,
             DurationSeconds = route?.DurationSeconds,
             Path = route?.Coordinates ?? [],
             DirectionsUrl = BuildDirectionsUrl(
-                locationContext.Latitude,
-                locationContext.Longitude,
+                originLatitude,
+                originLongitude,
                 nearestPharmacy.Latitude,
                 nearestPharmacy.Longitude)
         };

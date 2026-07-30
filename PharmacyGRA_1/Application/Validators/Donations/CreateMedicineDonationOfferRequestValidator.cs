@@ -7,6 +7,7 @@ public class CreateMedicineDonationOfferRequestValidator : AbstractValidator<Cre
     public CreateMedicineDonationOfferRequestValidator()
     {
         RuleFor(x => x.MedicineId).NotEmpty();
+        RuleFor(x => x.ReviewingPharmacyId).NotEmpty();
         RuleFor(x => x.PackageCount).InclusiveBetween(1, 1000);
         RuleFor(x => x.ExpiryDateUtc)
             .Must(date => !date.HasValue || date.Value.Date > DateTime.UtcNow.Date)

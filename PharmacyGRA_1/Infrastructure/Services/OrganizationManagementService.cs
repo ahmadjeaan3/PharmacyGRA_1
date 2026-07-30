@@ -30,6 +30,7 @@ public class OrganizationManagementService(
             .CountAsync(x =>
                 (x.TargetOrganizationProfileId == organization.Id ||
                  (x.DonationCampaignId.HasValue && x.DonationCampaign != null && x.DonationCampaign.OrganizationProfileId == organization.Id)) &&
+                x.PharmacyReviewStatus == DonationPharmacyReviewStatuses.Received &&
                 x.Status == DonationOfferStatuses.PendingReview,
                 cancellationToken);
 
@@ -306,11 +307,13 @@ public class OrganizationManagementService(
             .Include(x => x.DonorUser)
             .Include(x => x.Medicine)
             .Include(x => x.TargetOrganizationProfile)
+            .Include(x => x.ReviewingPharmacyProfile)
             .Include(x => x.DonationCampaign!)
                 .ThenInclude(x => x!.OrganizationProfile)
             .Where(x =>
-                x.TargetOrganizationProfileId == organization.Id ||
-                (x.DonationCampaignId.HasValue && x.DonationCampaign != null && x.DonationCampaign.OrganizationProfileId == organization.Id));
+                x.PharmacyReviewStatus == DonationPharmacyReviewStatuses.Received &&
+                (x.TargetOrganizationProfileId == organization.Id ||
+                 (x.DonationCampaignId.HasValue && x.DonationCampaign != null && x.DonationCampaign.OrganizationProfileId == organization.Id)));
 
         if (!string.IsNullOrWhiteSpace(request.Status))
         {
@@ -342,6 +345,7 @@ public class OrganizationManagementService(
             .Include(x => x.DonorUser)
             .Include(x => x.Medicine)
             .Include(x => x.TargetOrganizationProfile)
+            .Include(x => x.ReviewingPharmacyProfile)
             .Include(x => x.DonationCampaign!)
                 .ThenInclude(x => x!.OrganizationProfile)
             .FirstOrDefaultAsync(x =>
@@ -350,6 +354,11 @@ public class OrganizationManagementService(
                  (x.DonationCampaignId.HasValue && x.DonationCampaign != null && x.DonationCampaign.OrganizationProfileId == organization.Id)),
                 cancellationToken)
             ?? throw new KeyNotFoundException("Donation offer was not found.");
+
+        if (offer.PharmacyReviewStatus != DonationPharmacyReviewStatuses.Received)
+        {
+            throw new InvalidOperationException("The donation must be received and verified by the pharmacy before organization review.");
+        }
 
         if (offer.Status is DonationOfferStatuses.Cancelled or DonationOfferStatuses.Rejected or DonationOfferStatuses.Received)
         {
@@ -691,6 +700,11 @@ public class OrganizationManagementService(
             TargetOrganizationName = offer.TargetOrganizationProfile?.OrganizationName ?? offer.DonationCampaign?.OrganizationProfile.OrganizationName,
             CampaignId = offer.DonationCampaignId,
             CampaignTitle = offer.DonationCampaign?.Title,
+            ReviewingPharmacyId = offer.ReviewingPharmacyProfileId,
+            ReviewingPharmacyName = offer.ReviewingPharmacyProfile?.PharmacyName ?? string.Empty,
+            PharmacyReviewStatus = offer.PharmacyReviewStatus,
+            PharmacyReviewNote = offer.PharmacyReviewNote,
+            PharmacyReceivedAtUtc = offer.PharmacyReceivedAtUtc,
             PackageCount = offer.PackageCount,
             ExpiryDateUtc = offer.ExpiryDateUtc,
             IsSealed = offer.IsSealed,
