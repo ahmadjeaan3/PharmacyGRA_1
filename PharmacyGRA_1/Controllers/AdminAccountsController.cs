@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.DTOs.Admin;
+using PharmacyProjectGRA.Domain.Constants;
+using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Api.Controllers;
@@ -31,12 +33,16 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
         var users = await context.Users.AsNoTracking()
             .Include(x => x.PharmacyProfile)
             .Include(x => x.OrganizationProfile)
+            .Include(x => x.WarehouseProfile)
+            .Include(x => x.RepresentativeProfile).ThenInclude(x => x!.WarehouseProfile)
             .Where(x =>
                 string.IsNullOrWhiteSpace(search) ||
                 x.FullName.Contains(search) ||
                 (x.Email != null && x.Email.Contains(search)) ||
                 (x.PharmacyProfile != null && x.PharmacyProfile.PharmacyName.Contains(search)) ||
-                (x.OrganizationProfile != null && x.OrganizationProfile.OrganizationName.Contains(search)))
+                (x.OrganizationProfile != null && x.OrganizationProfile.OrganizationName.Contains(search)) ||
+                (x.WarehouseProfile != null && x.WarehouseProfile.WarehouseName.Contains(search)) ||
+                (x.RepresentativeProfile != null && x.RepresentativeProfile.WarehouseProfile.WarehouseName.Contains(search)))
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
@@ -51,10 +57,13 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
                     Email = x.Email ?? string.Empty,
                     PhoneNumber = x.PhoneNumber,
                     Role = userRole,
-                    ProfileName = x.PharmacyProfile?.PharmacyName ?? x.OrganizationProfile?.OrganizationName,
-                    City = x.PharmacyProfile?.City ?? x.OrganizationProfile?.City,
+                    ProfileName = x.PharmacyProfile?.PharmacyName ?? x.OrganizationProfile?.OrganizationName
+                        ?? x.WarehouseProfile?.WarehouseName ?? x.RepresentativeProfile?.WarehouseProfile.WarehouseName,
+                    City = x.PharmacyProfile?.City ?? x.OrganizationProfile?.City
+                        ?? x.WarehouseProfile?.City ?? x.RepresentativeProfile?.WarehouseProfile.City,
                     IsActive = x.IsActive,
-                    IsApproved = x.PharmacyProfile?.IsApproved ?? x.OrganizationProfile?.IsApproved,
+                    IsApproved = x.PharmacyProfile?.IsApproved ?? x.OrganizationProfile?.IsApproved
+                        ?? x.WarehouseProfile?.IsApproved ?? x.RepresentativeProfile?.WarehouseProfile.IsApproved,
                     CreatedAtUtc = x.CreatedAtUtc
                 };
             })
@@ -74,6 +83,8 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
             .AsSplitQuery()
             .Include(x => x.PharmacyProfile)
             .Include(x => x.OrganizationProfile)
+            .Include(x => x.WarehouseProfile)
+            .Include(x => x.RepresentativeProfile).ThenInclude(x => x!.WarehouseProfile)
             .Include(x => x.MedicalProfile)
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
         if (user is null) return NotFound();
@@ -88,6 +99,7 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
         var pharmacy = user.PharmacyProfile;
         var organization = user.OrganizationProfile;
         var medical = user.MedicalProfile;
+        var warehouse = user.WarehouseProfile ?? user.RepresentativeProfile?.WarehouseProfile;
 
         return Ok(new AdminAccountDetailsDto
         {
@@ -96,15 +108,15 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
             Email = user.Email ?? string.Empty,
             PhoneNumber = user.PhoneNumber,
             Role = userRole,
-            ProfileName = pharmacy?.PharmacyName ?? organization?.OrganizationName,
-            City = pharmacy?.City ?? organization?.City,
-            Area = pharmacy?.Area ?? organization?.Area,
-            Address = pharmacy?.Address ?? organization?.Address,
-            Description = pharmacy?.Description ?? organization?.Description,
-            LicenseOrRegistrationNumber = pharmacy?.LicenseNumber ?? organization?.RegistrationNumber,
+            ProfileName = pharmacy?.PharmacyName ?? organization?.OrganizationName ?? warehouse?.WarehouseName,
+            City = pharmacy?.City ?? organization?.City ?? warehouse?.City,
+            Area = pharmacy?.Area ?? organization?.Area ?? warehouse?.Area,
+            Address = pharmacy?.Address ?? organization?.Address ?? warehouse?.Address,
+            Description = pharmacy?.Description ?? organization?.Description ?? warehouse?.Description,
+            LicenseOrRegistrationNumber = pharmacy?.LicenseNumber ?? organization?.RegistrationNumber ?? warehouse?.LicenseNumber,
             VerificationStatus = organization?.VerificationStatus,
             IsActive = user.IsActive,
-            IsApproved = pharmacy?.IsApproved ?? organization?.IsApproved,
+            IsApproved = pharmacy?.IsApproved ?? organization?.IsApproved ?? warehouse?.IsApproved,
             CreatedAtUtc = user.CreatedAtUtc,
             Latitude = pharmacy?.Latitude ?? user.CurrentLatitude,
             Longitude = pharmacy?.Longitude ?? user.CurrentLongitude,
@@ -139,7 +151,33 @@ public class AdminAccountsController(PharmacyDbContext context) : ControllerBase
 
         var user = await context.Users.SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
         if (user is null) return NotFound();
+
+        if (user.IsActive == request.IsActive)
+            return NoContent();
+
+        var reason = string.IsNullOrWhiteSpace(request.Reason)
+            ? null
+            : request.Reason.Trim();
+        if (!request.IsActive && (reason is null || reason.Length < 10))
+            return BadRequest(new { error = "A clear suspension reason of at least 10 characters is required." });
+        if (reason?.Length > 500)
+            return BadRequest(new { error = "The account status reason cannot exceed 500 characters." });
+
         user.IsActive = request.IsActive;
+        await context.Notifications.AddAsync(new Notification
+        {
+            UserId = user.Id,
+            Type = NotificationTypes.AccountStatusUpdated,
+            Title = request.IsActive
+                ? "تمت إعادة تفعيل حسابك"
+                : "تم إيقاف حسابك من إدارة المنصة",
+            Message = request.IsActive
+                ? $"أعادت إدارة المنصة تفعيل حسابك، ويمكنك استخدام خدمات حسابك مجددًا.{(reason is null ? string.Empty : $" ملاحظة الإدارة: {reason}")}"
+                : $"أوقفت إدارة المنصة حسابك. السبب: {reason}. راجع إدارة المنصة إذا كنت تعتقد أن القرار غير صحيح.",
+            RelatedEntityId = user.Id,
+            RelatedEntityType = nameof(AppUser),
+            IsRead = false
+        }, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         return NoContent();
     }

@@ -102,6 +102,53 @@ public class AdminManagementService(
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AdminWarehouseDto>> GetPendingWarehousesAsync(CancellationToken cancellationToken = default) =>
+        await context.WarehouseProfiles.AsNoTracking()
+            .Include(x => x.AppUser)
+            .Where(x => !x.IsApproved)
+            .OrderBy(x => x.CreatedAtUtc)
+            .Select(x => new AdminWarehouseDto
+            {
+                WarehouseId = x.Id,
+                OwnerUserId = x.AppUserId,
+                WarehouseName = x.WarehouseName,
+                OwnerFullName = x.AppUser.FullName,
+                OwnerEmail = x.AppUser.Email ?? string.Empty,
+                PhoneNumber = x.AppUser.PhoneNumber,
+                LicenseNumber = x.LicenseNumber,
+                City = x.City,
+                Area = x.Area,
+                Address = x.Address,
+                IsApproved = x.IsApproved,
+                IsAccountActive = x.AppUser.IsActive,
+                MinimumOrderAmount = x.MinimumOrderAmount,
+                DeliveryFee = x.DeliveryFee,
+                MedicineBatchesCount = x.MedicineBatches.Count,
+                RepresentativesCount = x.Representatives.Count,
+                CreatedAtUtc = x.CreatedAtUtc
+            }).ToListAsync(cancellationToken);
+
+    public async Task<AdminWarehouseDto> UpdateWarehouseApprovalAsync(
+        Guid warehouseId, UpdateWarehouseApprovalRequest request, CancellationToken cancellationToken = default)
+    {
+        var warehouse = await context.WarehouseProfiles.Include(x => x.AppUser)
+            .Include(x => x.MedicineBatches).Include(x => x.Representatives)
+            .SingleOrDefaultAsync(x => x.Id == warehouseId, cancellationToken)
+            ?? throw new KeyNotFoundException("Warehouse was not found.");
+        if (!warehouse.AppUser.IsActive && request.IsApproved)
+            throw new InvalidOperationException("A suspended account cannot be approved.");
+        var changed = warehouse.IsApproved != request.IsApproved;
+        warehouse.IsApproved = request.IsApproved;
+        await context.SaveChangesAsync(cancellationToken);
+        if (changed)
+            await notificationService.CreateAsync(warehouse.AppUserId, "WarehouseApprovalUpdated",
+                "تحديث اعتماد المستودع",
+                request.IsApproved ? $"تم اعتماد مستودع {warehouse.WarehouseName} ويمكنك بدء العمل."
+                    : $"تم إلغاء اعتماد مستودع {warehouse.WarehouseName}.",
+                warehouse.Id, nameof(WarehouseProfile), cancellationToken);
+        return Map(warehouse);
+    }
+
     public async Task<AdminOrganizationDto> UpdateOrganizationApprovalAsync(
         Guid organizationId,
         UpdateOrganizationApprovalRequest request,
@@ -263,6 +310,17 @@ public class AdminManagementService(
             VerificationDocumentsCount = organization.VerificationDocuments.Count(x => x.IsActive),
             CreatedAtUtc = organization.CreatedAtUtc
         };
+
+    private static AdminWarehouseDto Map(WarehouseProfile x) => new()
+    {
+        WarehouseId = x.Id, OwnerUserId = x.AppUserId, WarehouseName = x.WarehouseName,
+        OwnerFullName = x.AppUser.FullName, OwnerEmail = x.AppUser.Email ?? string.Empty,
+        PhoneNumber = x.AppUser.PhoneNumber, LicenseNumber = x.LicenseNumber,
+        City = x.City, Area = x.Area, Address = x.Address, IsApproved = x.IsApproved,
+        IsAccountActive = x.AppUser.IsActive, MinimumOrderAmount = x.MinimumOrderAmount,
+        DeliveryFee = x.DeliveryFee, MedicineBatchesCount = x.MedicineBatches.Count,
+        RepresentativesCount = x.Representatives.Count, CreatedAtUtc = x.CreatedAtUtc
+    };
 
     private static AdminOrganizationVerificationDto MapVerification(OrganizationProfile organization) =>
         new()

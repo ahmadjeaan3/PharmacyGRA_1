@@ -12,6 +12,63 @@ public class DonationNetworkService(
     PharmacyDbContext context,
     INotificationService notificationService) : IDonationNetworkService
 {
+    public async Task<IReadOnlyList<DonationVerificationPharmacyDto>> GetVerificationPharmaciesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("User was not found.");
+
+        if (!user.IsActive)
+        {
+            throw new UnauthorizedAccessException("User account is inactive.");
+        }
+
+        var pharmacies = await context.PharmacyProfiles
+            .AsNoTracking()
+            .Include(x => x.AppUser)
+            .Where(x => x.IsApproved && x.AppUser.IsActive)
+            .Select(x => new
+            {
+                x.Id,
+                x.PharmacyName,
+                x.City,
+                x.Area,
+                x.Address,
+                x.Latitude,
+                x.Longitude
+            })
+            .ToListAsync(cancellationToken);
+
+        return pharmacies
+            .Select(pharmacy => new DonationVerificationPharmacyDto
+            {
+                PharmacyId = pharmacy.Id,
+                PharmacyName = pharmacy.PharmacyName,
+                City = pharmacy.City,
+                Area = pharmacy.Area,
+                Address = pharmacy.Address,
+                DistanceMeters =
+                    user.CurrentLatitude.HasValue &&
+                    user.CurrentLongitude.HasValue &&
+                    pharmacy.Latitude.HasValue &&
+                    pharmacy.Longitude.HasValue
+                        ? DistanceHelper.CalculateDistanceMeters(
+                            user.CurrentLatitude.Value,
+                            user.CurrentLongitude.Value,
+                            pharmacy.Latitude.Value,
+                            pharmacy.Longitude.Value)
+                        : null
+            })
+            .OrderBy(x => x.DistanceMeters.HasValue ? 0 : 1)
+            .ThenBy(x => x.DistanceMeters)
+            .ThenBy(x => x.PharmacyName)
+            .Take(100)
+            .ToList();
+    }
+
     public async Task<DonationOfferDto> CreateDonationOfferAsync(
         Guid userId,
         CreateMedicineDonationOfferRequest request,
@@ -20,6 +77,15 @@ public class DonationNetworkService(
         await EnsureActiveUserAsync(userId, cancellationToken);
         await EnsureMedicineExistsAsync(request.MedicineId, cancellationToken);
         var (organization, campaign) = await ResolveTargetAsync(request.TargetOrganizationId, request.CampaignId, requireDonationEnabled: true, cancellationToken);
+        var pharmacy = await context.PharmacyProfiles
+            .Include(x => x.AppUser)
+            .FirstOrDefaultAsync(x => x.Id == request.ReviewingPharmacyId, cancellationToken)
+            ?? throw new KeyNotFoundException("Reviewing pharmacy was not found.");
+
+        if (!pharmacy.IsApproved || !pharmacy.AppUser.IsActive)
+        {
+            throw new InvalidOperationException("Selected reviewing pharmacy is not available.");
+        }
 
         var offer = new MedicineDonationOffer
         {
@@ -27,11 +93,13 @@ public class DonationNetworkService(
             MedicineId = request.MedicineId,
             TargetOrganizationProfileId = organization.Id,
             DonationCampaignId = campaign?.Id,
+            ReviewingPharmacyProfileId = pharmacy.Id,
             PackageCount = request.PackageCount,
             ExpiryDateUtc = request.ExpiryDateUtc,
             IsSealed = request.IsSealed,
             Notes = NormalizeOptionalText(request.Notes),
-            Status = DonationOfferStatuses.PendingReview
+            Status = DonationOfferStatuses.PendingReview,
+            PharmacyReviewStatus = DonationPharmacyReviewStatuses.Pending
         };
 
         await context.MedicineDonationOffers.AddAsync(offer, cancellationToken);
@@ -43,10 +111,10 @@ public class DonationNetworkService(
             .FirstAsync(cancellationToken);
 
         await notificationService.CreateAsync(
-            organization.AppUserId,
+            pharmacy.AppUserId,
             NotificationTypes.DonationOfferCreated,
-            "عرض تبرع دوائي جديد",
-            $"وصل إلى {organization.OrganizationName} عرض جديد للتبرع بدواء {medicineName}.",
+            "عرض تبرع يحتاج تحقق الصيدلية",
+            $"يوجد عرض تبرع بدواء {medicineName} بانتظار فحص العبوة والصلاحية قبل تحويله إلى {organization.OrganizationName}.",
             offer.Id,
             nameof(MedicineDonationOffer),
             cancellationToken);
@@ -64,8 +132,10 @@ public class DonationNetworkService(
 
         var query = context.MedicineDonationOffers
             .AsNoTracking()
+            .Include(x => x.DonorUser)
             .Include(x => x.Medicine)
             .Include(x => x.TargetOrganizationProfile)
+            .Include(x => x.ReviewingPharmacyProfile)
             .Include(x => x.DonationCampaign!)
                 .ThenInclude(x => x!.OrganizationProfile)
             .Where(x => x.DonorUserId == userId);
@@ -81,6 +151,120 @@ public class DonationNetworkService(
             .ToListAsync(cancellationToken);
 
         return offers.Select(MapDonationOffer).ToList();
+    }
+
+    public async Task<IReadOnlyList<DonationOfferDto>> GetPharmacyDonationOffersAsync(
+        Guid pharmacyUserId,
+        DonationOfferQueryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetOwnedPharmacyAsync(pharmacyUserId, cancellationToken);
+        var normalizedTake = NormalizeTake(request.Take);
+
+        var query = context.MedicineDonationOffers
+            .AsNoTracking()
+            .Include(x => x.DonorUser)
+            .Include(x => x.Medicine)
+            .Include(x => x.TargetOrganizationProfile)
+            .Include(x => x.ReviewingPharmacyProfile)
+            .Include(x => x.DonationCampaign!)
+                .ThenInclude(x => x!.OrganizationProfile)
+            .Where(x => x.ReviewingPharmacyProfileId == pharmacy.Id);
+
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            query = query.Where(x => x.PharmacyReviewStatus == request.Status || x.Status == request.Status);
+        }
+
+        var offers = await query
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Take(normalizedTake)
+            .ToListAsync(cancellationToken);
+
+        return offers.Select(MapDonationOffer).ToList();
+    }
+
+    public async Task<DonationOfferDto> ReviewDonationOfferByPharmacyAsync(
+        Guid pharmacyUserId,
+        Guid offerId,
+        PharmacyDonationReviewRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetOwnedPharmacyAsync(pharmacyUserId, cancellationToken);
+        var offer = await context.MedicineDonationOffers
+            .Include(x => x.DonorUser)
+            .Include(x => x.Medicine)
+            .Include(x => x.TargetOrganizationProfile)
+                .ThenInclude(x => x!.AppUser)
+            .Include(x => x.ReviewingPharmacyProfile)
+            .Include(x => x.DonationCampaign!)
+                .ThenInclude(x => x!.OrganizationProfile)
+                    .ThenInclude(x => x.AppUser)
+            .FirstOrDefaultAsync(x => x.Id == offerId && x.ReviewingPharmacyProfileId == pharmacy.Id, cancellationToken)
+            ?? throw new KeyNotFoundException("Donation offer was not found.");
+
+        if (offer.PharmacyReviewStatus is DonationPharmacyReviewStatuses.Rejected or DonationPharmacyReviewStatuses.Received)
+        {
+            throw new InvalidOperationException("Donation offer can no longer be reviewed by the pharmacy.");
+        }
+        if (request.Status == DonationPharmacyReviewStatuses.Approved &&
+            offer.PharmacyReviewStatus != DonationPharmacyReviewStatuses.Pending)
+        {
+            throw new InvalidOperationException("Only a pending donation can receive initial pharmacy approval.");
+        }
+        if (request.Status == DonationPharmacyReviewStatuses.Received &&
+            offer.PharmacyReviewStatus != DonationPharmacyReviewStatuses.Approved)
+        {
+            throw new InvalidOperationException("The pharmacy must approve the donation before confirming physical receipt.");
+        }
+
+        var now = DateTime.UtcNow;
+        offer.PharmacyReviewStatus = request.Status;
+        offer.PharmacyReviewNote = NormalizeOptionalText(request.ReviewNote);
+        offer.PharmacyReviewedAtUtc = now;
+
+        if (request.Status == DonationPharmacyReviewStatuses.Rejected)
+        {
+            offer.Status = DonationOfferStatuses.Rejected;
+            offer.ReviewedAtUtc = now;
+        }
+        else if (request.Status == DonationPharmacyReviewStatuses.Received)
+        {
+            offer.PharmacyReceivedAtUtc = now;
+            offer.Status = DonationOfferStatuses.PendingReview;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+
+        await notificationService.CreateAsync(
+            offer.DonorUserId,
+            NotificationTypes.DonationOfferReviewed,
+            "تحديث تحقق الصيدلية من التبرع",
+            request.Status == DonationPharmacyReviewStatuses.Rejected
+                ? $"رفضت {pharmacy.PharmacyName} استلام تبرع {offer.Medicine.Name}. راجع ملاحظة الصيدلية."
+                : $"حدّثت {pharmacy.PharmacyName} حالة تحقق تبرع {offer.Medicine.Name}.",
+            offer.Id,
+            nameof(MedicineDonationOffer),
+            cancellationToken);
+
+        if (request.Status == DonationPharmacyReviewStatuses.Received)
+        {
+            var organizationUserId = offer.TargetOrganizationProfile?.AppUserId
+                ?? offer.DonationCampaign?.OrganizationProfile.AppUserId;
+            if (organizationUserId.HasValue)
+            {
+                await notificationService.CreateAsync(
+                    organizationUserId.Value,
+                    NotificationTypes.DonationOfferCreated,
+                    "تبرع دوائي موثّق من صيدلية",
+                    $"تحققت {pharmacy.PharmacyName} من تبرع {offer.Medicine.Name} وأصبح جاهزاً لمراجعة الجمعية.",
+                    offer.Id,
+                    nameof(MedicineDonationOffer),
+                    cancellationToken);
+            }
+        }
+
+        return MapDonationOffer(offer);
     }
 
     public async Task<MedicineAssistanceRequestDto> CreateAssistanceRequestAsync(
@@ -158,14 +342,31 @@ public class DonationNetworkService(
     {
         var offer = await context.MedicineDonationOffers
             .AsNoTracking()
+            .Include(x => x.DonorUser)
             .Include(x => x.Medicine)
             .Include(x => x.TargetOrganizationProfile)
+            .Include(x => x.ReviewingPharmacyProfile)
             .Include(x => x.DonationCampaign!)
                 .ThenInclude(x => x!.OrganizationProfile)
             .FirstOrDefaultAsync(x => x.Id == offerId && x.DonorUserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Donation offer was not found.");
 
         return MapDonationOffer(offer);
+    }
+
+    private async Task<PharmacyProfile> GetOwnedPharmacyAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var pharmacy = await context.PharmacyProfiles
+            .Include(x => x.AppUser)
+            .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("Pharmacy profile was not found.");
+
+        if (!pharmacy.IsApproved || !pharmacy.AppUser.IsActive)
+        {
+            throw new UnauthorizedAccessException("Pharmacy account is not active and approved.");
+        }
+
+        return pharmacy;
     }
 
     private async Task<MedicineAssistanceRequestDto> GetAssistanceRequestAsync(Guid requestId, Guid userId, CancellationToken cancellationToken)
@@ -271,6 +472,8 @@ public class DonationNetworkService(
         new()
         {
             OfferId = offer.Id,
+            DonorFullName = offer.DonorUser.FullName,
+            DonorPhoneNumber = offer.DonorUser.PhoneNumber,
             MedicineId = offer.MedicineId,
             MedicineName = offer.Medicine.Name,
             ScientificName = offer.Medicine.ScientificName,
@@ -278,15 +481,21 @@ public class DonationNetworkService(
             TargetOrganizationName = offer.TargetOrganizationProfile?.OrganizationName ?? offer.DonationCampaign?.OrganizationProfile.OrganizationName,
             CampaignId = offer.DonationCampaignId,
             CampaignTitle = offer.DonationCampaign?.Title,
+            ReviewingPharmacyId = offer.ReviewingPharmacyProfileId,
+            ReviewingPharmacyName = offer.ReviewingPharmacyProfile?.PharmacyName ?? string.Empty,
             PackageCount = offer.PackageCount,
             ExpiryDateUtc = offer.ExpiryDateUtc,
             IsSealed = offer.IsSealed,
             Status = offer.Status,
             Notes = offer.Notes,
             ReviewNote = offer.ReviewNote,
+            PharmacyReviewStatus = offer.PharmacyReviewStatus,
+            PharmacyReviewNote = offer.PharmacyReviewNote,
             CreatedAtUtc = offer.CreatedAtUtc,
             ReviewedAtUtc = offer.ReviewedAtUtc,
-            ReceivedAtUtc = offer.ReceivedAtUtc
+            ReceivedAtUtc = offer.ReceivedAtUtc,
+            PharmacyReviewedAtUtc = offer.PharmacyReviewedAtUtc,
+            PharmacyReceivedAtUtc = offer.PharmacyReceivedAtUtc
         };
 
     private static MedicineAssistanceRequestDto MapAssistanceRequest(MedicineAssistanceRequest assistanceRequest) =>

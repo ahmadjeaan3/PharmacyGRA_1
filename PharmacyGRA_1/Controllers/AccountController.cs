@@ -32,11 +32,13 @@ public class AccountController(IAccountService accountService) : ControllerBase
 
     [HttpPut("me/avatar")]
     [RequestSizeLimit(5 * 1024 * 1024)]
+    [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(AccountProfileDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateAvatar(
-        IFormFile image,
+        [FromForm] UpdateAvatarRequest request,
         CancellationToken cancellationToken)
     {
+        var image = request.Image;
         if (image.Length == 0 || image.Length > 5 * 1024 * 1024)
             return BadRequest(new { error = "Image size must be between 1 byte and 5 MB." });
 
@@ -89,4 +91,9 @@ public class AccountController(IAccountService accountService) : ControllerBase
             ? userId
             : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
     }
+}
+
+public sealed class UpdateAvatarRequest
+{
+    public required IFormFile Image { get; init; }
 }
