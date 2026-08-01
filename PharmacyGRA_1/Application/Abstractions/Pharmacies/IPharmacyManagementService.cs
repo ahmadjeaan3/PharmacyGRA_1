@@ -17,6 +17,8 @@ public interface IPharmacyManagementService
     Task<PharmacyOpenStatusDto> GetMyOpenStatusAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PharmacyInventoryItemDto>> GetMyAvailableMedicinesAsync(Guid userId, PharmacyInventoryQueryRequest request, CancellationToken cancellationToken = default);
     Task<PharmacyInventoryItemDto> AddMedicineAsync(Guid userId, UpsertPharmacyInventoryRequest request, CancellationToken cancellationToken = default);
+    Task<PharmacyInventoryItemDto> AddManualMedicineAsync(Guid userId, CreateManualPharmacyMedicineRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PharmacyInventoryItemDto>> AddMedicinesBatchAsync(Guid userId, AddPharmacyInventoryBatchRequest request, CancellationToken cancellationToken = default);
     Task<PharmacyInventoryItemDto> UpdateMedicineAsync(Guid userId, Guid inventoryItemId, UpdatePharmacyInventoryItemRequest request, CancellationToken cancellationToken = default);
     Task RemoveMedicineAsync(Guid userId, Guid inventoryItemId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PharmacyRequestSummaryDto>> GetMyRequestsAsync(Guid userId, PharmacyRequestQueryRequest request, CancellationToken cancellationToken = default);

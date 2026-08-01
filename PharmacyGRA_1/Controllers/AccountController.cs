@@ -34,7 +34,7 @@ public class AccountController(IAccountService accountService) : ControllerBase
     [RequestSizeLimit(5 * 1024 * 1024)]
     [ProducesResponseType(typeof(AccountProfileDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateAvatar(
-        [FromForm] IFormFile image,
+        IFormFile image,
         CancellationToken cancellationToken)
     {
         if (image.Length == 0 || image.Length > 5 * 1024 * 1024)

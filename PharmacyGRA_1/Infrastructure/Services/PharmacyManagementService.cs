@@ -352,6 +352,116 @@ public class PharmacyManagementService(
         return MapInventoryItem(inventoryItem);
     }
 
+    public async Task<PharmacyInventoryItemDto> AddManualMedicineAsync(
+        Guid userId,
+        CreateManualPharmacyMedicineRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var name = request.Name.Trim();
+        var scientificName = Clean(request.ScientificName);
+        var manufacturer = Clean(request.Manufacturer);
+
+        var duplicateExists = await context.Medicines.AsNoTracking().AnyAsync(
+            medicine => medicine.Name == name &&
+                medicine.ScientificName == scientificName &&
+                medicine.Manufacturer == manufacturer,
+            cancellationToken);
+
+        if (duplicateExists)
+        {
+            throw new InvalidOperationException("الدواء موجود مسبقًا في الدليل؛ اختره من دليل الأدوية بدل إنشاء سجل مكرر.");
+        }
+
+        var medicine = new Medicine
+        {
+            Name = name,
+            ScientificName = scientificName,
+            Manufacturer = manufacturer,
+            DosageForm = Clean(request.DosageForm),
+            PackageSize = Clean(request.PackageSize),
+            Capacity = Clean(request.Capacity),
+            Composition = Clean(request.Composition),
+            Description = Clean(request.Description),
+            RequiresPrescription = request.RequiresPrescription,
+            PurchasePrice = 0,
+            SellingPrice = request.UnitPrice,
+            QuantityInStock = 0
+        };
+
+        var inventoryItem = new InventoryItem
+        {
+            PharmacyProfileId = pharmacy.Id,
+            Medicine = medicine,
+            Quantity = request.Quantity,
+            UnitPrice = request.UnitPrice,
+            IsPriceVisibleToUsers = request.IsPriceVisibleToUsers,
+            IsAvailable = request.IsAvailable && request.Quantity > 0,
+            ExpiryDateUtc = request.ExpiryDateUtc,
+            LowStockThreshold = request.LowStockThreshold,
+            LastRestockedAtUtc = request.Quantity > 0 ? DateTime.UtcNow : null
+        };
+
+        await context.InventoryItems.AddAsync(inventoryItem, cancellationToken);
+        await context.SaveChangesAsync(cancellationToken);
+        return MapInventoryItem(inventoryItem);
+    }
+
+    public async Task<IReadOnlyList<PharmacyInventoryItemDto>> AddMedicinesBatchAsync(
+        Guid userId,
+        AddPharmacyInventoryBatchRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var medicineIds = request.Items.Select(item => item.MedicineId).ToList();
+        var medicines = await context.Medicines
+            .Where(medicine => medicineIds.Contains(medicine.Id))
+            .ToDictionaryAsync(medicine => medicine.Id, cancellationToken);
+
+        if (medicines.Count != medicineIds.Count)
+        {
+            throw new KeyNotFoundException("تعذر العثور على دواء واحد أو أكثر ضمن دليل الأدوية.");
+        }
+
+        var existingItems = await context.InventoryItems
+            .Include(item => item.Medicine)
+            .Where(item => item.PharmacyProfileId == pharmacy.Id && medicineIds.Contains(item.MedicineId))
+            .ToDictionaryAsync(item => item.MedicineId, cancellationToken);
+
+        var result = new List<InventoryItem>(request.Items.Count);
+        foreach (var itemRequest in request.Items)
+        {
+            var isNew = !existingItems.TryGetValue(itemRequest.MedicineId, out var inventoryItem);
+            if (isNew)
+            {
+                inventoryItem = new InventoryItem
+                {
+                    PharmacyProfileId = pharmacy.Id,
+                    MedicineId = itemRequest.MedicineId,
+                    Medicine = medicines[itemRequest.MedicineId]
+                };
+                await context.InventoryItems.AddAsync(inventoryItem, cancellationToken);
+            }
+
+            var previousQuantity = inventoryItem!.Quantity;
+            inventoryItem.Quantity = itemRequest.Quantity;
+            inventoryItem.UnitPrice = itemRequest.UnitPrice;
+            inventoryItem.IsPriceVisibleToUsers = itemRequest.IsPriceVisibleToUsers;
+            inventoryItem.IsAvailable = itemRequest.IsAvailable && itemRequest.Quantity > 0;
+            inventoryItem.ExpiryDateUtc = itemRequest.ExpiryDateUtc;
+            inventoryItem.LowStockThreshold = itemRequest.LowStockThreshold;
+            if (isNew || itemRequest.Quantity > previousQuantity)
+            {
+                inventoryItem.LastRestockedAtUtc = DateTime.UtcNow;
+            }
+
+            result.Add(inventoryItem);
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return result.Select(MapInventoryItem).ToList();
+    }
+
     public async Task<PharmacyInventoryItemDto> UpdateMedicineAsync(
         Guid userId,
         Guid inventoryItemId,
@@ -929,6 +1039,12 @@ public class PharmacyManagementService(
             .ToUpperInvariant()
             .Where(char.IsLetterOrDigit)
             .ToArray());
+    }
+
+    private static string? Clean(string? value)
+    {
+        var normalized = value?.Trim();
+        return string.IsNullOrEmpty(normalized) ? null : normalized;
     }
 
     private static string GetStockStatus(InventoryItem inventoryItem)

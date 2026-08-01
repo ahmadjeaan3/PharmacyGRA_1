@@ -9,37 +9,67 @@ namespace PharmacyProjectGRA.Infrastructure.Services;
 
 public class PharmacyLocationCacheService(PharmacyDbContext context) : IPharmacyLocationCacheService
 {
+    private static readonly SemaphoreSlim SaveLock = new(1, 1);
+
     public async Task SaveAsync(IReadOnlyList<PharmacyLocationResponse> pharmacies, CancellationToken cancellationToken = default)
     {
-        foreach (var pharmacy in pharmacies)
+        var normalizedPharmacies = pharmacies
+            .Where(x => !string.IsNullOrWhiteSpace(x.PlaceId))
+            .GroupBy(x => x.PlaceId, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.First())
+            .OrderBy(x => x.PlaceId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (normalizedPharmacies.Count == 0)
         {
-            var existing = await context.PharmacyLocationCaches
-                .FirstOrDefaultAsync(x => x.PlaceId == pharmacy.PlaceId, cancellationToken);
-
-            if (existing is null)
-            {
-                existing = new PharmacyLocationCache
-                {
-                    PlaceId = pharmacy.PlaceId
-                };
-
-                await context.PharmacyLocationCaches.AddAsync(existing, cancellationToken);
-            }
-
-            existing.Name = pharmacy.Name;
-            existing.Address = pharmacy.Address;
-            existing.Latitude = pharmacy.Latitude;
-            existing.Longitude = pharmacy.Longitude;
-            existing.Rating = pharmacy.Rating;
-            existing.TotalRatings = pharmacy.TotalRatings;
-            existing.IsOpenNow = pharmacy.IsOpenNow;
-            existing.TypesJson = pharmacy.Types.Count == 0 ? null : JsonSerializer.Serialize(pharmacy.Types);
-            existing.PhotoUrl = pharmacy.PhotoUrl;
-            existing.GoogleMapsUrl = pharmacy.GoogleMapsUrl;
-            existing.LastUpdatedUtc = DateTime.UtcNow;
+            return;
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        await SaveLock.WaitAsync(cancellationToken);
+        try
+        {
+            var placeIds = normalizedPharmacies
+                .Select(x => x.PlaceId)
+                .ToList();
+
+            var existingItems = (await context.PharmacyLocationCaches
+                    .Where(x => placeIds.Contains(x.PlaceId))
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(x => x.PlaceId, StringComparer.OrdinalIgnoreCase);
+            var updatedAtUtc = DateTime.UtcNow;
+
+            foreach (var pharmacy in normalizedPharmacies)
+            {
+                if (!existingItems.TryGetValue(pharmacy.PlaceId, out var existing))
+                {
+                    existing = new PharmacyLocationCache
+                    {
+                        PlaceId = pharmacy.PlaceId
+                    };
+
+                    context.PharmacyLocationCaches.Add(existing);
+                    existingItems.Add(existing.PlaceId, existing);
+                }
+
+                existing.Name = pharmacy.Name;
+                existing.Address = pharmacy.Address;
+                existing.Latitude = pharmacy.Latitude;
+                existing.Longitude = pharmacy.Longitude;
+                existing.Rating = pharmacy.Rating;
+                existing.TotalRatings = pharmacy.TotalRatings;
+                existing.IsOpenNow = pharmacy.IsOpenNow;
+                existing.TypesJson = pharmacy.Types.Count == 0 ? null : JsonSerializer.Serialize(pharmacy.Types);
+                existing.PhotoUrl = pharmacy.PhotoUrl;
+                existing.GoogleMapsUrl = pharmacy.GoogleMapsUrl;
+                existing.LastUpdatedUtc = updatedAtUtc;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            SaveLock.Release();
+        }
     }
 
     public async Task<IReadOnlyList<PharmacyLocationResponse>> GetNearbyFromCacheAsync(

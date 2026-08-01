@@ -14,7 +14,7 @@ public class PrescriptionsController(IPrescriptionWorkflowService service) : Con
 {
     [HttpPost("analyze")]
     [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> Analyze([FromForm] IFormFile file, CancellationToken cancellationToken)
+    public async Task<IActionResult> Analyze(IFormFile file, CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0) return BadRequest(new { error = "Prescription file is required." });
         try

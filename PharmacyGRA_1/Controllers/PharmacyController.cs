@@ -56,6 +56,14 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
     public async Task<IActionResult> AddMedicine([FromBody] UpsertPharmacyInventoryRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.AddMedicineAsync(GetCurrentUserId(), request, cancellationToken)));
 
+    [HttpPost("me/medicines/manual")]
+    public async Task<IActionResult> AddManualMedicine([FromBody] CreateManualPharmacyMedicineRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.AddManualMedicineAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpPost("me/medicines/batch")]
+    public async Task<IActionResult> AddMedicinesBatch([FromBody] AddPharmacyInventoryBatchRequest request, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.AddMedicinesBatchAsync(GetCurrentUserId(), request, cancellationToken)));
+
     [HttpPut("me/medicines/{inventoryItemId:guid}")]
     public async Task<IActionResult> UpdateMedicine(Guid inventoryItemId, [FromBody] UpdatePharmacyInventoryItemRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMedicineAsync(GetCurrentUserId(), inventoryItemId, request, cancellationToken)));
