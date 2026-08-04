@@ -637,6 +637,22 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ArabicName")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ArabicNameNormalized")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ArabicScientificName")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ArabicScientificNameNormalized")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<string>("Capacity")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -687,9 +703,61 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ArabicNameNormalized");
+
                     b.HasIndex("Name");
 
                     b.ToTable("Medicines");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AliasType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsVerified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<Guid>("MedicineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("NormalizedValue")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedValue");
+
+                    b.HasIndex("MedicineId", "Language", "NormalizedValue")
+                        .IsUnique();
+
+                    b.ToTable("MedicineAliases");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineAssistanceRequest", b =>
@@ -808,6 +876,69 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("MedicineBatches");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineCatalogImport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AliasesImportedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AmbiguousDuplicateCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ArabicNamesImportedCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DistinctRows")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ImportedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("InsertedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RowsRead")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("SourceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("SourceSheetName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("UnchangedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UpdatedCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletedAtUtc");
+
+                    b.HasIndex("SourceSha256")
+                        .IsUnique();
+
+                    b.ToTable("MedicineCatalogImports");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineDonationOffer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -848,6 +979,7 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("PharmacyReviewStatus")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)")
                         .HasDefaultValue("PendingPharmacyReview");
@@ -1175,6 +1307,152 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationProfileId", "DocumentType", "IsActive");
 
                     b.ToTable("OrganizationVerificationDocuments", (string)null);
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyLicenseVerification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("AiLatencyMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("AiRequestId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("BirthPlace")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("BirthYear")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DecreeDate")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DecreeNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DocumentSerialNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ExtractedName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("FileSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("IsNameMatch")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("IsReadable")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double?>("MatchScore")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MatchThreshold")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime?>("NextAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double?>("OcrConfidence")
+                        .HasColumnType("float");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("ParentName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("PharmacyProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ProcessingStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RegisteredName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("RegistryDate")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("RegistryNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StoredFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PharmacyProfileId", "IsActive")
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc");
+
+                    b.ToTable("PharmacyLicenseVerifications", (string)null);
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyLocationCache", b =>
@@ -2174,6 +2452,17 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineAlias", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.Medicine", "Medicine")
+                        .WithMany("Aliases")
+                        .HasForeignKey("MedicineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Medicine");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineAssistanceRequest", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.DonationCampaign", "DonationCampaign")
@@ -2356,6 +2645,17 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("OrganizationProfile");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyLicenseVerification", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", "PharmacyProfile")
+                        .WithMany("LicenseVerifications")
+                        .HasForeignKey("PharmacyProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PharmacyProfile");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", b =>
@@ -2619,6 +2919,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.Medicine", b =>
                 {
+                    b.Navigation("Aliases");
+
                     b.Navigation("AssistanceRequests");
 
                     b.Navigation("DonationOffers");
@@ -2644,6 +2946,8 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacyProfile", b =>
                 {
                     b.Navigation("InventoryItems");
+
+                    b.Navigation("LicenseVerifications");
 
                     b.Navigation("MedicineRequests");
 

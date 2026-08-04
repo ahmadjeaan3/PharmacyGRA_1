@@ -23,6 +23,11 @@ public class PharmacyDashboardDto
     public string TimeZoneId { get; set; } = string.Empty;
     public bool HasDeliveryService { get; set; }
     public bool IsApproved { get; set; }
+    public string? LicenseVerificationStatus { get; set; }
+    public double? LicenseVerificationMatchScore { get; set; }
+    public bool? IsLicenseNameMatch { get; set; }
+    public DateTime? LicenseVerificationSubmittedAtUtc { get; set; }
+    public DateTime? LicenseVerificationProcessedAtUtc { get; set; }
     public bool IsOpenNow { get; set; }
     public string StatusText { get; set; } = string.Empty;
     public double AverageRating { get; set; }

@@ -9,6 +9,8 @@ public class CreateManualPharmacyMedicineRequestValidator : AbstractValidator<Cr
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(500);
         RuleFor(x => x.ScientificName).MaximumLength(2000);
+        RuleFor(x => x.ArabicName).MaximumLength(500);
+        RuleFor(x => x.ArabicScientificName).MaximumLength(2000);
         RuleFor(x => x.Manufacturer).MaximumLength(200);
         RuleFor(x => x.DosageForm).MaximumLength(100);
         RuleFor(x => x.PackageSize).MaximumLength(100);

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,20 @@ public sealed class ApiSmokeTests : IClassFixture<PharmacyApiFactory>
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task ForgotPassword_DoesNotRevealUnknownAccount()
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/auth/password/forgot",
+            new { Email = "unknown-account@example.com" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("message", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("developmentToken", body, StringComparison.OrdinalIgnoreCase);
+    }
+
 }
 
 public sealed class PharmacyApiFactory : WebApplicationFactory<Program>

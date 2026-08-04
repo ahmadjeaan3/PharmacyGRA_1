@@ -7,6 +7,7 @@ using PharmacyProjectGRA.Application.DTOs.Medicines;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
+using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
@@ -288,9 +289,14 @@ public class PharmacyManagementService(
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
         {
             var normalized = request.SearchTerm.Trim();
+            var normalizedName = MedicineNameNormalizer.Normalize(normalized);
             query = query.Where(x =>
                 x.Medicine.Name.Contains(normalized) ||
+                (x.Medicine.ArabicName != null && x.Medicine.ArabicName.Contains(normalized)) ||
+                (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
                 (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalized)) ||
+                (x.Medicine.ArabicScientificName != null && x.Medicine.ArabicScientificName.Contains(normalized)) ||
+                (normalizedName.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))) ||
                 (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalized)));
         }
 
@@ -376,7 +382,11 @@ public class PharmacyManagementService(
         var medicine = new Medicine
         {
             Name = name,
+            ArabicName = Clean(request.ArabicName),
+            ArabicNameNormalized = NormalizeOrNull(request.ArabicName),
             ScientificName = scientificName,
+            ArabicScientificName = Clean(request.ArabicScientificName),
+            ArabicScientificNameNormalized = NormalizeOrNull(request.ArabicScientificName),
             Manufacturer = manufacturer,
             DosageForm = Clean(request.DosageForm),
             PackageSize = Clean(request.PackageSize),
@@ -522,8 +532,12 @@ public class PharmacyManagementService(
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
         {
             var normalized = request.SearchTerm.Trim();
+            var normalizedName = MedicineNameNormalizer.Normalize(normalized);
             query = query.Where(x =>
                 x.Medicine.Name.Contains(normalized) ||
+                (x.Medicine.ArabicName != null && x.Medicine.ArabicName.Contains(normalized)) ||
+                (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
+                (normalizedName.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))) ||
                 x.User.FullName.Contains(normalized) ||
                 (x.User.PhoneNumber != null && x.User.PhoneNumber.Contains(normalized)));
         }
@@ -603,7 +617,7 @@ public class PharmacyManagementService(
             MedicineRequestWorkflowService.BuildNotificationTitle(medicineRequest.Status),
             MedicineRequestWorkflowService.BuildNotificationMessage(
                 pharmacy.PharmacyName,
-                medicineRequest.Medicine.Name,
+                medicineRequest.Medicine.ArabicName ?? medicineRequest.Medicine.Name,
                 medicineRequest.Status,
                 medicineRequest.PharmacyResponseNote,
                 suggestedAlternativeMedicine),
@@ -624,9 +638,14 @@ public class PharmacyManagementService(
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
         {
             var normalized = request.SearchTerm.Trim();
+            var normalizedName = MedicineNameNormalizer.Normalize(normalized);
             query = query.Where(x =>
                 x.Name.Contains(normalized) ||
+                (x.ArabicName != null && x.ArabicName.Contains(normalized)) ||
+                (normalizedName.Length > 0 && x.ArabicNameNormalized != null && x.ArabicNameNormalized.Contains(normalizedName)) ||
                 (x.ScientificName != null && x.ScientificName.Contains(normalized)) ||
+                (x.ArabicScientificName != null && x.ArabicScientificName.Contains(normalized)) ||
+                (normalizedName.Length > 0 && x.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))) ||
                 (x.Manufacturer != null && x.Manufacturer.Contains(normalized)));
         }
 
@@ -639,7 +658,10 @@ public class PharmacyManagementService(
             {
                 Id = x.Id,
                 Name = x.Name,
+                ArabicName = x.ArabicName,
+                DisplayName = x.ArabicName ?? x.Name,
                 ScientificName = x.ScientificName,
+                ArabicScientificName = x.ArabicScientificName,
                 PurchasePrice = x.PurchasePrice,
                 SellingPrice = x.SellingPrice,
                 QuantityInStock = x.QuantityInStock,
@@ -763,12 +785,17 @@ public class PharmacyManagementService(
                 .ThenInclude(x => x.Medicine)
             .Include(x => x.WorkingHours)
             .Include(x => x.MedicineRequests)
+            .Include(x => x.LicenseVerifications)
             .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Pharmacy profile was not found for the current user.");
     }
 
     private static PharmacyDashboardDto MapDashboard(PharmacyProfile pharmacy)
     {
+        var licenseVerification = pharmacy.LicenseVerifications
+            .Where(x => x.IsActive)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .FirstOrDefault();
         var status = PharmacyScheduleHelper.EvaluateOpenStatus(pharmacy, DateTimeOffset.UtcNow);
         var ratingsCount = pharmacy.Ratings.Count;
         var averageRating = ratingsCount == 0 ? 0 : Math.Round(pharmacy.Ratings.Average(x => x.Score), 2);
@@ -815,6 +842,11 @@ public class PharmacyManagementService(
             TimeZoneId = status.TimeZoneId,
             HasDeliveryService = pharmacy.HasDeliveryService,
             IsApproved = pharmacy.IsApproved,
+            LicenseVerificationStatus = licenseVerification?.Status,
+            LicenseVerificationMatchScore = licenseVerification?.MatchScore,
+            IsLicenseNameMatch = licenseVerification?.IsNameMatch,
+            LicenseVerificationSubmittedAtUtc = licenseVerification?.CreatedAtUtc,
+            LicenseVerificationProcessedAtUtc = licenseVerification?.ProcessedAtUtc,
             IsOpenNow = status.IsOpenNow,
             StatusText = status.StatusText,
             AverageRating = averageRating,
@@ -849,7 +881,10 @@ public class PharmacyManagementService(
         {
             MedicineId = inventoryItem.MedicineId,
             MedicineName = inventoryItem.Medicine.Name,
+            ArabicMedicineName = inventoryItem.Medicine.ArabicName,
+            MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
             ScientificName = inventoryItem.Medicine.ScientificName,
+            ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
@@ -863,7 +898,10 @@ public class PharmacyManagementService(
             InventoryItemId = inventoryItem.Id,
             MedicineId = inventoryItem.MedicineId,
             MedicineName = inventoryItem.Medicine.Name,
+            ArabicMedicineName = inventoryItem.Medicine.ArabicName,
+            MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
             ScientificName = inventoryItem.Medicine.ScientificName,
+            ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,
@@ -1045,6 +1083,12 @@ public class PharmacyManagementService(
     {
         var normalized = value?.Trim();
         return string.IsNullOrEmpty(normalized) ? null : normalized;
+    }
+
+    private static string? NormalizeOrNull(string? value)
+    {
+        var normalized = MedicineNameNormalizer.Normalize(value);
+        return normalized.Length == 0 ? null : normalized;
     }
 
     private static string GetStockStatus(InventoryItem inventoryItem)

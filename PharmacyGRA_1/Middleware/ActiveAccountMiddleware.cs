@@ -8,6 +8,7 @@ public sealed class ActiveAccountMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, PharmacyDbContext db)
     {
+
         if (context.User.Identity?.IsAuthenticated == true &&
             Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {

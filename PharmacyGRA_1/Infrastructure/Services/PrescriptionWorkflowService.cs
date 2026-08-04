@@ -106,50 +106,58 @@ public class PrescriptionWorkflowService(
 
     public async Task<PrescriptionOrderDto> ReserveAsync(Guid userId, Guid orderId, ReservePrescriptionRequest request, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        await ExpireReservationsAsync(cancellationToken);
-        var order = await Query(tracking: true).FirstOrDefaultAsync(x => x.Id == orderId && x.UserId == userId, cancellationToken)
-            ?? throw new KeyNotFoundException("Prescription order was not found.");
-        if (order.Status != PrescriptionOrderStatuses.Analyzed)
-            throw new InvalidOperationException("لا يمكن حجز هذه الوصفة في حالتها الحالية.");
-
-        var pharmacy = await context.PharmacyProfiles.Include(x => x.AppUser)
-            .FirstOrDefaultAsync(x => x.Id == request.PharmacyId && x.IsApproved, cancellationToken)
-            ?? throw new KeyNotFoundException("Pharmacy was not found.");
-        var inventory = await context.InventoryItems
-            .Include(x => x.Medicine)
-            .Where(x => x.PharmacyProfileId == pharmacy.Id && x.IsAvailable)
-            .ToListAsync(cancellationToken);
-
-        var reservedItems = 0;
-        foreach (var item in order.Items)
+        PrescriptionOrder? reservedOrder = null;
+        var strategy = context.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            var stock = inventory
-                .Where(x => x.Quantity > 0 && MedicineMatchesItem(item, x.Medicine))
-                .OrderByDescending(x => x.MedicineId == item.MedicineId)
-                .FirstOrDefault();
-            var quantity = stock is null ? 0 : Math.Min(stock.Quantity, item.RequestedQuantity);
-            if (quantity <= 0) continue;
-            item.MedicineId = stock!.MedicineId;
-            stock!.Quantity -= quantity;
-            stock.IsAvailable = stock.Quantity > 0;
-            item.ReservedQuantity = quantity;
-            reservedItems++;
-        }
-        if (reservedItems == 0)
-            throw new InvalidOperationException("لا يتوفر أي دواء من الوصفة في هذه الصيدلية حاليًا.");
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            await ExpireReservationsAsync(cancellationToken);
+            var order = await Query(tracking: true).FirstOrDefaultAsync(x => x.Id == orderId && x.UserId == userId, cancellationToken)
+                ?? throw new KeyNotFoundException("Prescription order was not found.");
+            if (order.Status != PrescriptionOrderStatuses.Analyzed)
+                throw new InvalidOperationException("لا يمكن حجز هذه الوصفة في حالتها الحالية.");
 
-        order.PharmacyProfileId = pharmacy.Id;
-        order.Status = PrescriptionOrderStatuses.Reserved;
-        order.ReservedUntilUtc = DateTime.UtcNow.AddMinutes(20);
-        order.MatchPercentage = Math.Round(100m * reservedItems / Math.Max(1, order.Items.Count), 2);
-        order.PickupCode = RandomNumberGenerator.GetInt32(10000000, 99999999).ToString();
-        order.UpdatedAtUtc = DateTime.UtcNow;
-        await AddNotificationAsync(userId, "PrescriptionReserved", "تم حجز الوصفة", $"تم حجز {reservedItems} من {order.Items.Count} أدوية لمدة 20 دقيقة لدى {pharmacy.PharmacyName}.", order.Id);
-        await AddNotificationAsync(pharmacy.AppUserId, "PrescriptionReserved", "حجز وصفة جديد", "وصل حجز وصفة جديد ويجب تجهيزه قبل انتهاء المهلة.", order.Id);
-        await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return MapBasic(order);
+            var pharmacy = await context.PharmacyProfiles.Include(x => x.AppUser)
+                .FirstOrDefaultAsync(x => x.Id == request.PharmacyId && x.IsApproved, cancellationToken)
+                ?? throw new KeyNotFoundException("Pharmacy was not found.");
+            var inventory = await context.InventoryItems
+                .Include(x => x.Medicine)
+                .Where(x => x.PharmacyProfileId == pharmacy.Id && x.IsAvailable)
+                .ToListAsync(cancellationToken);
+
+            var reservedItems = 0;
+            foreach (var item in order.Items)
+            {
+                var stock = inventory
+                    .Where(x => x.Quantity > 0 && MedicineMatchesItem(item, x.Medicine))
+                    .OrderByDescending(x => x.MedicineId == item.MedicineId)
+                    .FirstOrDefault();
+                var quantity = stock is null ? 0 : Math.Min(stock.Quantity, item.RequestedQuantity);
+                if (quantity <= 0) continue;
+                item.MedicineId = stock!.MedicineId;
+                stock!.Quantity -= quantity;
+                stock.IsAvailable = stock.Quantity > 0;
+                item.ReservedQuantity = quantity;
+                reservedItems++;
+            }
+            if (reservedItems == 0)
+                throw new InvalidOperationException("لا يتوفر أي دواء من الوصفة في هذه الصيدلية حاليًا.");
+
+            order.PharmacyProfileId = pharmacy.Id;
+            order.Status = PrescriptionOrderStatuses.Reserved;
+            order.ReservedUntilUtc = DateTime.UtcNow.AddMinutes(20);
+            order.MatchPercentage = Math.Round(100m * reservedItems / Math.Max(1, order.Items.Count), 2);
+            order.PickupCode = RandomNumberGenerator.GetInt32(10000000, 99999999).ToString();
+            order.UpdatedAtUtc = DateTime.UtcNow;
+            await AddNotificationAsync(userId, "PrescriptionReserved", "تم حجز الوصفة", $"تم حجز {reservedItems} من {order.Items.Count} أدوية لمدة 20 دقيقة لدى {pharmacy.PharmacyName}.", order.Id);
+            await AddNotificationAsync(pharmacy.AppUserId, "PrescriptionReserved", "حجز وصفة جديد", "وصل حجز وصفة جديد ويجب تجهيزه قبل انتهاء المهلة.", order.Id);
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            reservedOrder = order;
+        });
+        return MapBasic(reservedOrder
+            ?? throw new InvalidOperationException("Prescription reservation did not complete."));
     }
 
     public async Task<PrescriptionOrderDto> CancelAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default)

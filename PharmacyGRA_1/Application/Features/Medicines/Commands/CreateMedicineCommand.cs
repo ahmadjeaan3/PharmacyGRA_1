@@ -2,7 +2,9 @@ namespace PharmacyProjectGRA.Application.Features.Medicines.Commands;
 
 public record CreateMedicineCommand(
     string Name,
+    string? ArabicName,
     string? ScientificName,
+    string? ArabicScientificName,
     decimal PurchasePrice,
     decimal SellingPrice,
     int QuantityInStock,

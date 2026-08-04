@@ -20,6 +20,7 @@ public class AdminManagementService(
         return await context.PharmacyProfiles
             .AsNoTracking()
             .Include(x => x.AppUser)
+            .Include(x => x.LicenseVerifications)
             .Where(x => !x.IsApproved)
             .OrderBy(x => x.CreatedAtUtc)
             .Select(x => new AdminPharmacyDto
@@ -35,6 +36,26 @@ public class AdminManagementService(
                 Area = x.Area,
                 Address = x.Address,
                 IsApproved = x.IsApproved,
+                LicenseVerificationStatus = x.LicenseVerifications
+                    .Where(y => y.IsActive)
+                    .OrderByDescending(y => y.CreatedAtUtc)
+                    .Select(y => y.Status)
+                    .FirstOrDefault(),
+                LicenseVerificationMatchScore = x.LicenseVerifications
+                    .Where(y => y.IsActive)
+                    .OrderByDescending(y => y.CreatedAtUtc)
+                    .Select(y => y.MatchScore)
+                    .FirstOrDefault(),
+                IsLicenseNameMatch = x.LicenseVerifications
+                    .Where(y => y.IsActive)
+                    .OrderByDescending(y => y.CreatedAtUtc)
+                    .Select(y => y.IsNameMatch)
+                    .FirstOrDefault(),
+                LicenseVerificationSubmittedAtUtc = x.LicenseVerifications
+                    .Where(y => y.IsActive)
+                    .OrderByDescending(y => y.CreatedAtUtc)
+                    .Select(y => (DateTime?)y.CreatedAtUtc)
+                    .FirstOrDefault(),
                 Latitude = x.Latitude,
                 Longitude = x.Longitude,
                 CreatedAtUtc = x.CreatedAtUtc
@@ -49,6 +70,7 @@ public class AdminManagementService(
     {
         var pharmacy = await context.PharmacyProfiles
             .Include(x => x.AppUser)
+            .Include(x => x.LicenseVerifications)
             .FirstOrDefaultAsync(x => x.Id == pharmacyId, cancellationToken)
             ?? throw new KeyNotFoundException("Pharmacy was not found.");
 
@@ -276,6 +298,26 @@ public class AdminManagementService(
     private static AdminPharmacyDto Map(PharmacyProfile pharmacy) =>
         new()
         {
+            LicenseVerificationStatus = pharmacy.LicenseVerifications
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => x.Status)
+                .FirstOrDefault(),
+            LicenseVerificationMatchScore = pharmacy.LicenseVerifications
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => x.MatchScore)
+                .FirstOrDefault(),
+            IsLicenseNameMatch = pharmacy.LicenseVerifications
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => x.IsNameMatch)
+                .FirstOrDefault(),
+            LicenseVerificationSubmittedAtUtc = pharmacy.LicenseVerifications
+                .Where(x => x.IsActive)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Select(x => (DateTime?)x.CreatedAtUtc)
+                .FirstOrDefault(),
             PharmacyId = pharmacy.Id,
             OwnerUserId = pharmacy.AppUserId,
             PharmacyName = pharmacy.PharmacyName,

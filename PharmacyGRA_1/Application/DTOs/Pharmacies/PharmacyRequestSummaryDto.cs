@@ -10,6 +10,8 @@ public class PharmacyRequestSummaryDto
     public Guid UserId { get; set; }
     public Guid MedicineId { get; set; }
     public string MedicineName { get; set; } = string.Empty;
+    public string? ArabicMedicineName { get; set; }
+    public string MedicineDisplayName { get; set; } = string.Empty;
     public string UserFullName { get; set; } = string.Empty;
     public string? UserPhoneNumber { get; set; }
     public int RequestedQuantity { get; set; }

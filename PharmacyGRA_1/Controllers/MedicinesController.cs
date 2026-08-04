@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PharmacyProjectGRA.Api.Contracts.Medicines;
 using PharmacyProjectGRA.Application.Common;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Application.DTOs.Medicines;
@@ -10,7 +12,9 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class MedicinesController(IMedicineService medicineService) : ControllerBase
+public class MedicinesController(
+    IMedicineService medicineService,
+    IMedicineCatalogImportService catalogImportService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<MedicineDto>), StatusCodes.Status200OK)]
@@ -36,5 +40,47 @@ public class MedicinesController(IMedicineService medicineService) : ControllerB
     {
         var medicine = await medicineService.CreateAsync(request.ToCommand(), cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = medicine.Id }, medicine);
+    }
+
+    [HttpPut("{id:guid}/localization")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(MedicineDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateLocalization(
+        Guid id,
+        [FromBody] UpdateMedicineLocalizationRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await medicineService.UpdateLocalizationAsync(id, request, cancellationToken));
+
+    [HttpPost("import/syrian-catalog")]
+    [Authorize(Roles = "Admin")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(20 * 1024 * 1024)]
+    [ProducesResponseType(typeof(MedicineCatalogImportResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ImportSyrianCatalog(
+        [FromForm] ImportMedicineCatalogRequest request,
+        [FromQuery] bool dryRun,
+        CancellationToken cancellationToken)
+    {
+        if (request.File is null || request.File.Length == 0)
+        {
+            return BadRequest(new { error = "Medicine catalog Excel file is required." });
+        }
+
+        await using var stream = request.File.OpenReadStream();
+        var result = await catalogImportService.ImportAsync(
+            GetCurrentUserId(),
+            request.File.FileName,
+            stream,
+            dryRun,
+            cancellationToken);
+        return Ok(result);
+    }
+
+    private Guid GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(value, out var userId)
+            ? userId
+            : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
     }
 }

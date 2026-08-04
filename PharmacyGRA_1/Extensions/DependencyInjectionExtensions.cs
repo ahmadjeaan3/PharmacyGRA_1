@@ -81,6 +81,42 @@ public static class DependencyInjectionExtensions
             .Validate(options => options.TimeoutSeconds is >= 5 and <= 300,
                 "SmartPharmacyBot:TimeoutSeconds must be between 5 and 300.")
             .ValidateOnStart();
+        services.AddOptions<LicenseAiServiceOptions>()
+            .Bind(configuration.GetSection(LicenseAiServiceOptions.SectionName))
+            .Validate(options => !options.Enabled ||
+                (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+                 (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)),
+                "LicenseAiService:BaseUrl must be an absolute HTTP or HTTPS URL.")
+            .Validate(options => !options.Enabled || options.ApiKey.Trim().Length >= 24,
+                "LicenseAiService:ApiKey must contain at least 24 characters when enabled.")
+            .Validate(options => options.TimeoutSeconds is >= 10 and <= 300,
+                "LicenseAiService:TimeoutSeconds must be between 10 and 300.")
+            .Validate(options => options.PollingIntervalSeconds is >= 2 and <= 60,
+                "LicenseAiService:PollingIntervalSeconds must be between 2 and 60.")
+            .Validate(options => options.MaxProcessingAttempts is >= 1 and <= 5,
+                "LicenseAiService:MaxProcessingAttempts must be between 1 and 5.")
+            .Validate(options => options.RetryDelaySeconds is >= 5 and <= 600,
+                "LicenseAiService:RetryDelaySeconds must be between 5 and 600.")
+            .Validate(options => options.StaleProcessingMinutes is >= 1 and <= 60,
+                "LicenseAiService:StaleProcessingMinutes must be between 1 and 60.")
+            .ValidateOnStart();
+        services.AddOptions<DrugSearchServiceOptions>()
+            .Bind(configuration.GetSection(DrugSearchServiceOptions.SectionName))
+            .Validate(options => !options.Enabled ||
+                (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+                 (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)),
+                "DrugSearchService:BaseUrl must be an absolute HTTP or HTTPS URL.")
+            .Validate(options => !options.Enabled || options.ApiKey.Trim().Length >= 24,
+                "DrugSearchService:ApiKey must contain at least 24 characters when enabled.")
+            .Validate(options => options.TimeoutSeconds is >= 2 and <= 30,
+                "DrugSearchService:TimeoutSeconds must be between 2 and 30.")
+            .Validate(options => options.CandidateLimit is >= 1 and <= 20,
+                "DrugSearchService:CandidateLimit must be between 1 and 20.")
+            .Validate(options => options.MinimumMatchScore is >= 0 and <= 100,
+                "DrugSearchService:MinimumMatchScore must be between 0 and 100.")
+            .Validate(options => options.MinimumSuggestionScore is >= 0 and <= 100,
+                "DrugSearchService:MinimumSuggestionScore must be between 0 and 100.")
+            .ValidateOnStart();
         services.AddOptions<AdminAccountOptions>()
             .Bind(configuration.GetSection(AdminAccountOptions.SectionName))
             .Validate(options => !options.Enabled ||
@@ -88,6 +124,17 @@ public static class DependencyInjectionExtensions
                  !string.IsNullOrWhiteSpace(options.Email) &&
                  !string.IsNullOrWhiteSpace(options.Password)),
                 "AdminAccount fields are required when admin seeding is enabled.")
+            .ValidateOnStart();
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName))
+            .Validate(options => !options.SmtpEnabled ||
+                (!string.IsNullOrWhiteSpace(options.SmtpHost) &&
+                 options.SmtpPort is > 0 and <= 65535 &&
+                 !string.IsNullOrWhiteSpace(options.FromEmail)),
+                "PasswordReset SMTP host, port, and sender are required when SMTP is enabled.")
+            .Validate(options => !options.SmtpEnabled ||
+                string.IsNullOrWhiteSpace(options.Username) == string.IsNullOrWhiteSpace(options.Password),
+                "PasswordReset SMTP username and password must be configured together.")
             .ValidateOnStart();
         var keysDirectory = Path.Combine(environment.ContentRootPath, "App_Data", "Keys");
         Directory.CreateDirectory(keysDirectory);
@@ -127,6 +174,9 @@ public static class DependencyInjectionExtensions
             .AddSignInManager()
             .AddEntityFrameworkStores<PharmacyDbContext>()
             .AddDefaultTokenProviders();
+
+        services.Configure<DataProtectionTokenProviderOptions>(options =>
+            options.TokenLifespan = TimeSpan.FromMinutes(15));
 
         services.AddAuthentication(options =>
             {
@@ -197,6 +247,16 @@ public static class DependencyInjectionExtensions
                         QueueLimit = 0,
                         AutoReplenishment = true
                     }));
+            options.AddPolicy("PasswordReset", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromMinutes(15),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
         });
 
         services.AddProblemDetails();
@@ -244,6 +304,24 @@ public static class DependencyInjectionExtensions
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = TimeSpan.FromSeconds(smartBot.TimeoutSeconds);
         }).RemoveAllLoggers();
+        services.AddHttpClient<ILicenseAiClient, LicenseAiClient>((serviceProvider, client) =>
+        {
+            var licenseAi = serviceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<LicenseAiServiceOptions>>()
+                .Value;
+            client.BaseAddress = new Uri($"{licenseAi.BaseUrl.TrimEnd('/')}/");
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(licenseAi.TimeoutSeconds);
+        }).RemoveAllLoggers();
+        services.AddHttpClient<IDrugSearchClient, DrugSearchClient>((serviceProvider, client) =>
+        {
+            var drugSearch = serviceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<DrugSearchServiceOptions>>()
+                .Value;
+            client.BaseAddress = new Uri($"{drugSearch.BaseUrl.TrimEnd('/')}/");
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = TimeSpan.FromSeconds(drugSearch.TimeoutSeconds);
+        }).RemoveAllLoggers();
 
         services.AddSwaggerGen(options =>
         {
@@ -272,6 +350,7 @@ public static class DependencyInjectionExtensions
         });
 
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IPasswordResetDeliveryService, PasswordResetDeliveryService>();
         services.AddScoped<IAccountService, AccountService>();
         services.AddScoped<IChatBotService, ChatBotService>();
         services.AddScoped<IAdminManagementService, AdminManagementService>();
@@ -281,9 +360,13 @@ public static class DependencyInjectionExtensions
         services.AddScoped<ISupplyChainService, SupplyChainService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
+        services.AddScoped<IMedicineCatalogImportService, SyrianMedicineCatalogImportService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IOrganizationManagementService, OrganizationManagementService>();
         services.AddScoped<IOrganizationVerificationStorageService, OrganizationVerificationStorageService>();
+        services.AddScoped<IPharmacyLicenseStorageService, PharmacyLicenseStorageService>();
+        services.AddScoped<IPharmacyLicenseVerificationService, PharmacyLicenseVerificationService>();
+        services.AddScoped<PharmacyLicenseVerificationProcessor>();
         services.AddScoped<IPharmacyLocationCacheService, PharmacyLocationCacheService>();
         services.AddScoped<IRankingService, RankingService>();
         services.AddScoped<ISearchService, SearchService>();
@@ -291,6 +374,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IPrescriptionWorkflowService, PrescriptionWorkflowService>();
         services.AddScoped<IUserFeaturesService, UserFeaturesService>();
         services.AddHostedService<PrescriptionMaintenanceWorker>();
+        services.AddHostedService<PharmacyLicenseVerificationWorker>();
 
         return services;
     }

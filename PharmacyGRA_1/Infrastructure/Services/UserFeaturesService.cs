@@ -436,7 +436,7 @@ public class UserFeaturesService(
             pharmacy.AppUserId,
             NotificationTypes.MedicineRequestCreated,
             "طلب دواء جديد",
-            $"طلب {user.FullName} دواء {medicine.Name} من {pharmacy.PharmacyName}.",
+            $"طلب {user.FullName} دواء {medicine.ArabicName ?? medicine.Name} من {pharmacy.PharmacyName}.",
             medicineRequest.Id,
             nameof(MedicineRequest),
             cancellationToken);
@@ -449,6 +449,8 @@ public class UserFeaturesService(
             MedicineId = medicine.Id,
             PharmacyName = pharmacy.PharmacyName,
             MedicineName = medicine.Name,
+            ArabicMedicineName = medicine.ArabicName,
+            MedicineDisplayName = medicine.ArabicName ?? medicine.Name,
             RequestedQuantity = request.RequestedQuantity,
             Status = medicineRequest.Status,
             StatusDisplayText = MedicineRequestWorkflow.GetDisplayText(medicineRequest.Status),
@@ -834,7 +836,10 @@ public class UserFeaturesService(
         {
             MedicineId = inventoryItem.MedicineId,
             MedicineName = inventoryItem.Medicine.Name,
+            ArabicMedicineName = inventoryItem.Medicine.ArabicName,
+            MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
             ScientificName = inventoryItem.Medicine.ScientificName,
+            ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
             DosageForm = inventoryItem.Medicine.DosageForm,
             Capacity = inventoryItem.Medicine.Capacity,

@@ -10,6 +10,8 @@ public interface IMedicineRepository
         int pageSize,
         CancellationToken cancellationToken = default);
     Task<Medicine?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Medicine?> GetTrackedByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task AddAsync(Medicine medicine, CancellationToken cancellationToken = default);
+    Task AddAliasAsync(MedicineAlias alias, CancellationToken cancellationToken = default);
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -13,6 +13,10 @@ public class AdminPharmacyDto
     public string Area { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public bool IsApproved { get; set; }
+    public string? LicenseVerificationStatus { get; set; }
+    public double? LicenseVerificationMatchScore { get; set; }
+    public bool? IsLicenseNameMatch { get; set; }
+    public DateTime? LicenseVerificationSubmittedAtUtc { get; set; }
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public DateTime CreatedAtUtc { get; set; }

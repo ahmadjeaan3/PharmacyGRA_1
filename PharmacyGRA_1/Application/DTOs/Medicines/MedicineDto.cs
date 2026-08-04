@@ -4,7 +4,10 @@ public class MedicineDto
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string? ArabicName { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
     public string? ScientificName { get; set; }
+    public string? ArabicScientificName { get; set; }
     public decimal PurchasePrice { get; set; }
     public decimal SellingPrice { get; set; }
     public int QuantityInStock { get; set; }
@@ -15,4 +18,5 @@ public class MedicineDto
     public string? Composition { get; set; }
     public string? Description { get; set; }
     public bool RequiresPrescription { get; set; }
+    public IReadOnlyList<MedicineAliasDto> Aliases { get; set; } = [];
 }

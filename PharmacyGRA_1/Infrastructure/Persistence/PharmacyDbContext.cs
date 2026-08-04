@@ -10,12 +10,15 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
 {
     public DbSet<PharmacyProfile> PharmacyProfiles => Set<PharmacyProfile>();
+    public DbSet<PharmacyLicenseVerification> PharmacyLicenseVerifications => Set<PharmacyLicenseVerification>();
     public DbSet<OrganizationProfile> OrganizationProfiles => Set<OrganizationProfile>();
     public DbSet<OrganizationVerificationDocument> OrganizationVerificationDocuments => Set<OrganizationVerificationDocument>();
     public DbSet<DonationCampaign> DonationCampaigns => Set<DonationCampaign>();
     public DbSet<MedicineDonationOffer> MedicineDonationOffers => Set<MedicineDonationOffer>();
     public DbSet<MedicineAssistanceRequest> MedicineAssistanceRequests => Set<MedicineAssistanceRequest>();
     public DbSet<Medicine> Medicines => Set<Medicine>();
+    public DbSet<MedicineAlias> MedicineAliases => Set<MedicineAlias>();
+    public DbSet<MedicineCatalogImport> MedicineCatalogImports => Set<MedicineCatalogImport>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<WorkingHour> WorkingHours => Set<WorkingHour>();
     public DbSet<Rating> Ratings => Set<Rating>();
@@ -98,6 +101,38 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.LocationAccuracyMeters).HasColumnType("float");
             entity.Property(x => x.IsApproved).HasColumnName("IsApproved");
             entity.HasIndex(x => x.ExternalPlaceId);
+            entity.HasMany(x => x.LicenseVerifications)
+                .WithOne(x => x.PharmacyProfile)
+                .HasForeignKey(x => x.PharmacyProfileId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PharmacyLicenseVerification>(entity =>
+        {
+            entity.ToTable("PharmacyLicenseVerifications");
+            entity.Property(x => x.Status).HasMaxLength(50);
+            entity.Property(x => x.RegisteredName).HasMaxLength(200);
+            entity.Property(x => x.OriginalFileName).HasMaxLength(260);
+            entity.Property(x => x.StoredFileName).HasMaxLength(260);
+            entity.Property(x => x.ContentType).HasMaxLength(100);
+            entity.Property(x => x.RelativePath).HasMaxLength(500);
+            entity.Property(x => x.FileSha256).HasMaxLength(64).IsUnicode(false);
+            entity.Property(x => x.ExtractedName).HasMaxLength(200);
+            entity.Property(x => x.ParentName).HasMaxLength(150);
+            entity.Property(x => x.BirthPlace).HasMaxLength(150);
+            entity.Property(x => x.BirthYear).HasMaxLength(20);
+            entity.Property(x => x.RegistryNumber).HasMaxLength(100);
+            entity.Property(x => x.RegistryDate).HasMaxLength(50);
+            entity.Property(x => x.DecreeNumber).HasMaxLength(100);
+            entity.Property(x => x.DecreeDate).HasMaxLength(50);
+            entity.Property(x => x.DocumentSerialNumber).HasMaxLength(100);
+            entity.Property(x => x.RejectionReason).HasMaxLength(1000);
+            entity.Property(x => x.FailureReason).HasMaxLength(1000);
+            entity.Property(x => x.AiRequestId).HasMaxLength(100);
+            entity.HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
+            entity.HasIndex(x => new { x.PharmacyProfileId, x.IsActive })
+                .IsUnique()
+                .HasFilter("[IsActive] = 1");
         });
 
         builder.Entity<OrganizationProfile>(entity =>
@@ -220,7 +255,11 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         builder.Entity<Medicine>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(500);
+            entity.Property(x => x.ArabicName).HasMaxLength(500);
+            entity.Property(x => x.ArabicNameNormalized).HasMaxLength(500);
             entity.Property(x => x.ScientificName).HasMaxLength(2000);
+            entity.Property(x => x.ArabicScientificName).HasMaxLength(2000);
+            entity.Property(x => x.ArabicScientificNameNormalized).HasMaxLength(2000);
             entity.Property(x => x.PurchasePrice).HasColumnType("decimal(18,2)");
             entity.Property(x => x.SellingPrice).HasColumnType("decimal(18,2)");
             entity.Property(x => x.Manufacturer).HasMaxLength(200);
@@ -230,6 +269,31 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.Composition).HasMaxLength(2000);
             entity.Property(x => x.Description).HasMaxLength(1000);
             entity.HasIndex(x => x.Name);
+            entity.HasIndex(x => x.ArabicNameNormalized);
+        });
+
+        builder.Entity<MedicineAlias>(entity =>
+        {
+            entity.Property(x => x.Value).HasMaxLength(500);
+            entity.Property(x => x.NormalizedValue).HasMaxLength(500);
+            entity.Property(x => x.Language).HasMaxLength(5);
+            entity.Property(x => x.AliasType).HasMaxLength(30);
+            entity.Property(x => x.Source).HasMaxLength(50);
+            entity.HasIndex(x => x.NormalizedValue);
+            entity.HasIndex(x => new { x.MedicineId, x.Language, x.NormalizedValue }).IsUnique();
+            entity.HasOne(x => x.Medicine)
+                .WithMany(x => x.Aliases)
+                .HasForeignKey(x => x.MedicineId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<MedicineCatalogImport>(entity =>
+        {
+            entity.Property(x => x.SourceFileName).HasMaxLength(260);
+            entity.Property(x => x.SourceSha256).HasMaxLength(64);
+            entity.Property(x => x.SourceSheetName).HasMaxLength(128);
+            entity.HasIndex(x => x.SourceSha256).IsUnique();
+            entity.HasIndex(x => x.CompletedAtUtc);
         });
 
         builder.Entity<InventoryItem>(entity =>

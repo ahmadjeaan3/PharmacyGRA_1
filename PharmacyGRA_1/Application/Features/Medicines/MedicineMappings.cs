@@ -1,6 +1,7 @@
 using PharmacyProjectGRA.Application.DTOs.Medicines;
 using PharmacyProjectGRA.Application.Features.Medicines.Commands;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Common;
 
 namespace PharmacyProjectGRA.Application.Features.Medicines;
 
@@ -9,7 +10,9 @@ public static class MedicineMappings
     public static CreateMedicineCommand ToCommand(this CreateMedicineRequest request) =>
         new(
             request.Name.Trim(),
+            Normalize(request.ArabicName),
             Normalize(request.ScientificName),
+            Normalize(request.ArabicScientificName),
             request.PurchasePrice,
             request.SellingPrice,
             request.QuantityInStock,
@@ -25,7 +28,11 @@ public static class MedicineMappings
         new()
         {
             Name = command.Name,
+            ArabicName = command.ArabicName,
+            ArabicNameNormalized = NormalizeForSearch(command.ArabicName),
             ScientificName = command.ScientificName,
+            ArabicScientificName = command.ArabicScientificName,
+            ArabicScientificNameNormalized = NormalizeForSearch(command.ArabicScientificName),
             PurchasePrice = command.PurchasePrice,
             SellingPrice = command.SellingPrice,
             QuantityInStock = command.QuantityInStock,
@@ -43,7 +50,10 @@ public static class MedicineMappings
         {
             Id = medicine.Id,
             Name = medicine.Name,
+            ArabicName = medicine.ArabicName,
+            DisplayName = medicine.ArabicName ?? medicine.Name,
             ScientificName = medicine.ScientificName,
+            ArabicScientificName = medicine.ArabicScientificName,
             PurchasePrice = medicine.PurchasePrice,
             SellingPrice = medicine.SellingPrice,
             QuantityInStock = medicine.QuantityInStock,
@@ -53,9 +63,29 @@ public static class MedicineMappings
             Capacity = medicine.Capacity,
             Composition = medicine.Composition,
             Description = medicine.Description,
-            RequiresPrescription = medicine.RequiresPrescription
+            RequiresPrescription = medicine.RequiresPrescription,
+            Aliases = medicine.Aliases
+                .OrderByDescending(x => x.IsVerified)
+                .ThenBy(x => x.Language)
+                .ThenBy(x => x.Value)
+                .Select(x => new MedicineAliasDto
+                {
+                    Id = x.Id,
+                    Value = x.Value,
+                    Language = x.Language,
+                    AliasType = x.AliasType,
+                    Source = x.Source,
+                    IsVerified = x.IsVerified
+                })
+                .ToList()
         };
 
     private static string? Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? NormalizeForSearch(string? value)
+    {
+        var normalized = MedicineNameNormalizer.Normalize(value);
+        return normalized.Length == 0 ? null : normalized;
+    }
 }

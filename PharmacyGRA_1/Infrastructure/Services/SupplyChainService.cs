@@ -5,6 +5,7 @@ using PharmacyProjectGRA.Application.Abstractions.SupplyChain;
 using PharmacyProjectGRA.Application.DTOs.SupplyChain;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 using Microsoft.Extensions.Logging;
@@ -58,7 +59,11 @@ public sealed class SupplyChainService(
         if (!string.IsNullOrWhiteSpace(query))
         {
             var term = query.Trim();
-            source = source.Where(x => x.Medicine.Name.Contains(term) || x.BatchNumber.Contains(term));
+            var normalizedName = MedicineNameNormalizer.Normalize(term);
+            source = source.Where(x => x.Medicine.Name.Contains(term) ||
+                (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
+                (normalizedName.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))) ||
+                x.BatchNumber.Contains(term));
         }
         return (await source.OrderBy(x => x.ExpiryDateUtc).ToListAsync(ct)).Select(MapBatch).ToList();
     }
@@ -133,7 +138,12 @@ public sealed class SupplyChainService(
         if (!string.IsNullOrWhiteSpace(query))
         {
             var term = query.Trim();
-            source = source.Where(x => x.Medicine.Name.Contains(term) || (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(term)));
+            var normalizedName = MedicineNameNormalizer.Normalize(term);
+            source = source.Where(x => x.Medicine.Name.Contains(term) ||
+                (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
+                (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(term)) ||
+                (x.Medicine.ArabicScientificName != null && x.Medicine.ArabicScientificName.Contains(term)) ||
+                (normalizedName.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))));
         }
         var batches = await source.ToListAsync(ct);
         return batches.GroupBy(x => new { x.MedicineId, x.Medicine.Name, x.Medicine.ScientificName })
@@ -151,52 +161,61 @@ public sealed class SupplyChainService(
         if (request.Items.Count == 0 || request.Items.Any(x => x.Quantity <= 0))
             throw new InvalidOperationException("Order must contain valid quantities.");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var order = new PharmacySupplyOrder
+        Guid createdOrderId = Guid.Empty;
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            PharmacyProfileId = pharmacy.Id,
-            WarehouseProfileId = warehouse.Id,
-            OrderCode = $"SO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}",
-            PharmacyNote = request.Note?.Trim()
-        };
-        db.PharmacySupplyOrders.Add(order);
-
-        foreach (var requested in request.Items)
-        {
-            var remaining = requested.Quantity;
-            var batches = await db.MedicineBatches.Include(x => x.Medicine)
-                .Where(x => x.WarehouseProfileId == warehouse.Id && x.MedicineId == requested.MedicineId &&
-                            x.IsActive && x.ExpiryDateUtc > DateTime.UtcNow && x.QuantityAvailable > x.QuantityReserved)
-                .OrderBy(x => x.ExpiryDateUtc).ToListAsync(ct);
-            foreach (var batch in batches)
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var order = new PharmacySupplyOrder
             {
-                var reserved = Math.Min(remaining, batch.QuantityAvailable - batch.QuantityReserved);
-                if (reserved <= 0) continue;
-                batch.QuantityReserved += reserved;
-                order.Items.Add(new PharmacySupplyOrderItem
+                PharmacyProfileId = pharmacy.Id,
+                WarehouseProfileId = warehouse.Id,
+                OrderCode = $"SO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}",
+                PharmacyNote = request.Note?.Trim()
+            };
+            db.PharmacySupplyOrders.Add(order);
+
+            foreach (var requested in request.Items)
+            {
+                var remaining = requested.Quantity;
+                var batches = await db.MedicineBatches.Include(x => x.Medicine)
+                    .Where(x => x.WarehouseProfileId == warehouse.Id && x.MedicineId == requested.MedicineId &&
+                                x.IsActive && x.ExpiryDateUtc > DateTime.UtcNow && x.QuantityAvailable > x.QuantityReserved)
+                    .OrderBy(x => x.ExpiryDateUtc).ToListAsync(ct);
+                foreach (var batch in batches)
                 {
-                    MedicineId = requested.MedicineId,
-                    MedicineBatchId = batch.Id,
-                    RequestedQuantity = reserved,
-                    ApprovedQuantity = reserved,
-                    UnitPrice = batch.WholesalePrice
-                });
-                remaining -= reserved;
-                if (remaining == 0) break;
+                    var reserved = Math.Min(remaining, batch.QuantityAvailable - batch.QuantityReserved);
+                    if (reserved <= 0) continue;
+                    batch.QuantityReserved += reserved;
+                    order.Items.Add(new PharmacySupplyOrderItem
+                    {
+                        MedicineId = requested.MedicineId,
+                        MedicineBatchId = batch.Id,
+                        RequestedQuantity = reserved,
+                        ApprovedQuantity = reserved,
+                        UnitPrice = batch.WholesalePrice
+                    });
+                    remaining -= reserved;
+                    if (remaining == 0) break;
+                }
+                if (remaining > 0)
+                    throw new InvalidOperationException($"Insufficient warehouse stock for medicine {requested.MedicineId}.");
             }
-            if (remaining > 0)
-                throw new InvalidOperationException($"Insufficient warehouse stock for medicine {requested.MedicineId}.");
-        }
-        order.Subtotal = order.Items.Sum(x => x.ApprovedQuantity * x.UnitPrice);
-        order.DeliveryFee = warehouse.DeliveryFee;
-        order.TotalAmount = order.Subtotal + order.DeliveryFee;
-        if (order.TotalAmount < warehouse.MinimumOrderAmount)
-            throw new InvalidOperationException($"Minimum order amount is {warehouse.MinimumOrderAmount}.");
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+            order.Subtotal = order.Items.Sum(x => x.ApprovedQuantity * x.UnitPrice);
+            order.DeliveryFee = warehouse.DeliveryFee;
+            order.TotalAmount = order.Subtotal + order.DeliveryFee;
+            if (order.TotalAmount < warehouse.MinimumOrderAmount)
+                throw new InvalidOperationException($"Minimum order amount is {warehouse.MinimumOrderAmount}.");
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            createdOrderId = order.Id;
+        });
+
+        var createdOrder = await FindOrderAsync(createdOrderId, ct);
         await notifications.CreateAsync(warehouse.AppUserId, "SupplyOrder", "طلب توريد جديد",
-            $"وصل طلب {order.OrderCode} من {pharmacy.PharmacyName}.", order.Id, nameof(PharmacySupplyOrder), ct);
-        return MapOrder(await FindOrderAsync(order.Id, ct));
+            $"وصل طلب {createdOrder.OrderCode} من {pharmacy.PharmacyName}.", createdOrder.Id, nameof(PharmacySupplyOrder), ct);
+        return MapOrder(createdOrder);
     }
 
     public async Task<IReadOnlyList<SupplyOrderDto>> GetMyOrdersAsync(Guid userId, string role, CancellationToken ct)
@@ -238,47 +257,52 @@ public sealed class SupplyChainService(
             throw new InvalidOperationException("لا يمكن تجاوز مراحل الطلب أو تعديل طلب مغلق.");
 
         var now = DateTime.UtcNow;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var affected = request.Status == SupplyOrderStatuses.Accepted
-            ? await db.PharmacySupplyOrders
-                .Where(x => x.Id == order.Id &&
-                            x.WarehouseProfileId == warehouse.Id &&
-                            x.Status == order.Status)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, request.Status)
-                    .SetProperty(x => x.WarehouseNote, request.Note == null ? null : request.Note.Trim())
-                    .SetProperty(x => x.AcceptedAtUtc, now), ct)
-            : await db.PharmacySupplyOrders
-                .Where(x => x.Id == order.Id &&
-                            x.WarehouseProfileId == warehouse.Id &&
-                            x.Status == order.Status)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, request.Status)
-                    .SetProperty(x => x.WarehouseNote, request.Note == null ? null : request.Note.Trim()), ct);
-        if (affected == 0)
-            throw new InvalidOperationException(
-                "تغيّرت حالة الطلب قبل تنفيذ العملية. تم تحديث القائمة؛ راجع الحالة الحالية.");
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var affected = request.Status == SupplyOrderStatuses.Accepted
+                ? await db.PharmacySupplyOrders
+                    .Where(x => x.Id == order.Id &&
+                                x.WarehouseProfileId == warehouse.Id &&
+                                x.Status == order.Status)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, request.Status)
+                        .SetProperty(x => x.WarehouseNote, request.Note == null ? null : request.Note.Trim())
+                        .SetProperty(x => x.AcceptedAtUtc, now), ct)
+                : await db.PharmacySupplyOrders
+                    .Where(x => x.Id == order.Id &&
+                                x.WarehouseProfileId == warehouse.Id &&
+                                x.Status == order.Status)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, request.Status)
+                        .SetProperty(x => x.WarehouseNote, request.Note == null ? null : request.Note.Trim()), ct);
+            if (affected == 0)
+                throw new InvalidOperationException(
+                    "تغيّرت حالة الطلب قبل تنفيذ العملية. تم تحديث القائمة؛ راجع الحالة الحالية.");
 
-        if (request.Status == SupplyOrderStatuses.Accepted && order.Invoice is null)
-        {
-            db.SupplyInvoices.Add(CreateInvoice(order));
-            await db.SaveChangesAsync(ct);
-        }
-        if (request.Status is SupplyOrderStatuses.Rejected or SupplyOrderStatuses.Cancelled)
-        {
-            foreach (var item in order.Items.Where(x => x.MedicineBatchId is not null))
+            if (request.Status == SupplyOrderStatuses.Accepted && order.Invoice is null)
             {
-                var quantity = item.ApprovedQuantity;
-                await db.MedicineBatches
-                    .Where(x => x.Id == item.MedicineBatchId)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(
-                        x => x.QuantityReserved,
-                        x => x.QuantityReserved >= quantity
-                            ? x.QuantityReserved - quantity
-                            : 0), ct);
+                db.SupplyInvoices.Add(CreateInvoice(order));
+                await db.SaveChangesAsync(ct);
             }
-        }
-        await transaction.CommitAsync(ct);
+            if (request.Status is SupplyOrderStatuses.Rejected or SupplyOrderStatuses.Cancelled)
+            {
+                foreach (var item in order.Items.Where(x => x.MedicineBatchId is not null))
+                {
+                    var quantity = item.ApprovedQuantity;
+                    await db.MedicineBatches
+                        .Where(x => x.Id == item.MedicineBatchId)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(
+                            x => x.QuantityReserved,
+                            x => x.QuantityReserved >= quantity
+                                ? x.QuantityReserved - quantity
+                                : 0), ct);
+                }
+            }
+            await transaction.CommitAsync(ct);
+        });
         db.ChangeTracker.Clear();
 
         order.Status = request.Status;
@@ -356,83 +380,93 @@ public sealed class SupplyChainService(
             x.Status != ShipmentStatuses.Returned, ct);
         if (hasAnotherActiveDelivery)
             throw new InvalidOperationException("The selected representative is currently assigned to another active delivery.");
-        var wasAlreadyAssignedToSameRepresentative =
-            order.Shipment?.RepresentativeProfileId == rep.Id &&
-            order.Shipment.Status == ShipmentStatuses.Assigned;
+        DeliveryShipment? assignedShipment = null;
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (order.Shipment?.RepresentativeProfileId is Guid previousRepresentativeId &&
-            previousRepresentativeId != rep.Id)
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            await db.WarehouseRepresentativeProfiles
-                .Where(x => x.Id == previousRepresentativeId)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, true), ct);
-        }
-
-        var shipment = order.Shipment;
-        if (shipment is null)
-        {
-            shipment = new DeliveryShipment
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var shipment = await db.DeliveryShipments.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.PharmacySupplyOrderId == order.Id, ct);
+            var wasAlreadyAssignedToSameRepresentative =
+                shipment?.RepresentativeProfileId == rep.Id &&
+                shipment.Status == ShipmentStatuses.Assigned;
+            if (shipment?.RepresentativeProfileId is Guid previousRepresentativeId &&
+                previousRepresentativeId != rep.Id)
             {
-                PharmacySupplyOrderId = order.Id,
-                RepresentativeProfileId = rep.Id,
-                ShipmentCode = $"SH-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}",
-                PickupQrToken = Convert.ToHexString(Guid.NewGuid().ToByteArray()),
-                PackageCount = Math.Max(1, request.PackageCount),
-                Status = ShipmentStatuses.Assigned
-            };
-            db.DeliveryShipments.Add(shipment);
-        }
-        else
-        {
-            var shipmentRows = await db.DeliveryShipments
-                .Where(x => x.Id == shipment.Id)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.RepresentativeProfileId, rep.Id)
-                    .SetProperty(x => x.PackageCount, Math.Max(1, request.PackageCount))
-                    .SetProperty(x => x.Status, ShipmentStatuses.Assigned), ct);
-            if (shipmentRows == 0)
-                throw new InvalidOperationException("The shipment changed while assigning it. Refresh the orders and try again.");
-        }
+                await db.WarehouseRepresentativeProfiles
+                    .Where(x => x.Id == previousRepresentativeId)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, true), ct);
+            }
 
-        var representativeRows = await db.WarehouseRepresentativeProfiles
-            .Where(x => x.Id == rep.Id && x.AppUser.IsActive && x.IsEnabled && x.IsAvailable)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, false), ct);
-        if (representativeRows == 0)
-            throw new InvalidOperationException("The selected representative is no longer available.");
-
-        var orderRows = await db.PharmacySupplyOrders
-            .Where(x => x.Id == order.Id && x.WarehouseProfileId == warehouse.Id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, SupplyOrderStatuses.ReadyForDispatch), ct);
-        if (orderRows == 0)
-            throw new InvalidOperationException("The supply order is no longer available.");
-
-        if (!wasAlreadyAssignedToSameRepresentative)
-        {
-            db.DeliveryTrackingEvents.Add(new DeliveryTrackingEvent
+            if (shipment is null)
             {
-                DeliveryShipmentId = shipment.Id,
-                ChangedByUserId = warehouseUserId,
-                Status = ShipmentStatuses.Assigned,
-                Note = $"Assigned to representative {rep.AppUser.FullName}."
-            });
-        }
-        // Only new rows are tracked here. Existing rows were updated atomically in SQL,
-        // so EF cannot fail because of a stale tracked entity.
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+                shipment = new DeliveryShipment
+                {
+                    PharmacySupplyOrderId = order.Id,
+                    RepresentativeProfileId = rep.Id,
+                    ShipmentCode = $"SH-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}",
+                    PickupQrToken = Convert.ToHexString(Guid.NewGuid().ToByteArray()),
+                    PackageCount = Math.Max(1, request.PackageCount),
+                    Status = ShipmentStatuses.Assigned
+                };
+                db.DeliveryShipments.Add(shipment);
+            }
+            else
+            {
+                var shipmentRows = await db.DeliveryShipments
+                    .Where(x => x.Id == shipment.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.RepresentativeProfileId, rep.Id)
+                        .SetProperty(x => x.PackageCount, Math.Max(1, request.PackageCount))
+                        .SetProperty(x => x.Status, ShipmentStatuses.Assigned), ct);
+                if (shipmentRows == 0)
+                    throw new InvalidOperationException("The shipment changed while assigning it. Refresh the orders and try again.");
+            }
+
+            var representativeRows = await db.WarehouseRepresentativeProfiles
+                .Where(x => x.Id == rep.Id && x.AppUser.IsActive && x.IsEnabled && x.IsAvailable)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, false), ct);
+            if (representativeRows == 0)
+                throw new InvalidOperationException("The selected representative is no longer available.");
+
+            var orderRows = await db.PharmacySupplyOrders
+                .Where(x => x.Id == order.Id && x.WarehouseProfileId == warehouse.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, SupplyOrderStatuses.ReadyForDispatch), ct);
+            if (orderRows == 0)
+                throw new InvalidOperationException("The supply order is no longer available.");
+
+            if (!wasAlreadyAssignedToSameRepresentative)
+            {
+                db.DeliveryTrackingEvents.Add(new DeliveryTrackingEvent
+                {
+                    DeliveryShipmentId = shipment.Id,
+                    ChangedByUserId = warehouseUserId,
+                    Status = ShipmentStatuses.Assigned,
+                    Note = $"Assigned to representative {rep.AppUser.FullName}."
+                });
+            }
+            // Only new rows are tracked here. Existing rows were updated atomically in SQL,
+            // so EF cannot fail because of a stale tracked entity.
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            assignedShipment = shipment;
+        });
         db.ChangeTracker.Clear();
+        var completedShipment = assignedShipment
+            ?? throw new InvalidOperationException("Shipment assignment did not produce a shipment.");
         try
         {
             await notifications.CreateAsync(rep.AppUserId, "Delivery", "مهمة توصيل جديدة",
-                $"تم إسناد الشحنة {shipment.ShipmentCode} إليك لتوصيلها إلى {order.PharmacyProfile.PharmacyName}، " +
+                $"تم إسناد الشحنة {completedShipment.ShipmentCode} إليك لتوصيلها إلى {order.PharmacyProfile.PharmacyName}، " +
                 $"{order.PharmacyProfile.Area}، {order.PharmacyProfile.Address}. هاتف الصيدلية: {order.PharmacyProfile.AppUser.PhoneNumber ?? "غير مضاف"}.",
-                shipment.Id, nameof(DeliveryShipment), ct);
+                completedShipment.Id, nameof(DeliveryShipment), ct);
             await NotifyPharmacy(order, "تم تجهيز الطلب وإسناده إلى مندوب التوصيل.", ct);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Shipment {ShipmentId} was assigned, but one or more notifications could not be created.", shipment.Id);
+            logger.LogWarning(ex, "Shipment {ShipmentId} was assigned, but one or more notifications could not be created.", completedShipment.Id);
             db.ChangeTracker.Clear();
         }
         return MapOrder(await FindOrderAsync(orderId, ct));
@@ -708,45 +742,51 @@ public sealed class SupplyChainService(
             throw new InvalidOperationException("لا يمكن تجاوز مراحل الشحنة. حدّثها بالترتيب من التحميل إلى الانطلاق ثم الوصول.");
 
         var now = DateTime.UtcNow;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var shipmentRows = await db.DeliveryShipments
-            .Where(x => x.Id == shipment.Id &&
-                        x.RepresentativeProfileId == rep.Id &&
-                        x.Status == shipment.Status)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Status, request.Status)
-                .SetProperty(x => x.DispatchedAtUtc,
-                    request.Status == ShipmentStatuses.OutForDelivery ? now : shipment.DispatchedAtUtc), ct);
-        if (shipmentRows == 0)
-            throw new InvalidOperationException("تغيّرت حالة الشحنة للتو. حدّث القائمة ثم أعد المحاولة.");
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var shipmentRows = await db.DeliveryShipments
+                .Where(x => x.Id == shipment.Id &&
+                            x.RepresentativeProfileId == rep.Id &&
+                            x.Status == shipment.Status)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, request.Status)
+                    .SetProperty(x => x.DispatchedAtUtc,
+                        request.Status == ShipmentStatuses.OutForDelivery ? now : shipment.DispatchedAtUtc), ct);
+            if (shipmentRows == 0)
+                throw new InvalidOperationException("تغيّرت حالة الشحنة للتو. حدّث القائمة ثم أعد المحاولة.");
 
-        if (request.Status == ShipmentStatuses.OutForDelivery)
-        {
-            await db.PharmacySupplyOrders
-                .Where(x => x.Id == shipment.PharmacySupplyOrderId)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, SupplyOrderStatuses.OutForDelivery), ct);
-        }
-        db.DeliveryTrackingEvents.Add(new DeliveryTrackingEvent
-        {
-            DeliveryShipmentId = shipment.Id,
-            ChangedByUserId = representativeUserId,
-            Status = request.Status,
-            Note = request.Note?.Trim(),
-            Latitude = request.Latitude, Longitude = request.Longitude
+            if (request.Status == ShipmentStatuses.OutForDelivery)
+            {
+                await db.PharmacySupplyOrders
+                    .Where(x => x.Id == shipment.PharmacySupplyOrderId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, SupplyOrderStatuses.OutForDelivery), ct);
+            }
+            db.DeliveryTrackingEvents.Add(new DeliveryTrackingEvent
+            {
+                DeliveryShipmentId = shipment.Id,
+                ChangedByUserId = representativeUserId,
+                Status = request.Status,
+                Note = request.Note?.Trim(),
+                Latitude = request.Latitude,
+                Longitude = request.Longitude
+            });
+            if (request.Status is ShipmentStatuses.Failed or ShipmentStatuses.Returned)
+            {
+                await db.WarehouseRepresentativeProfiles
+                    .Where(x => x.Id == rep.Id)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, true), ct);
+                await db.PharmacySupplyOrders
+                    .Where(x => x.Id == shipment.PharmacySupplyOrderId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, SupplyOrderStatuses.ReadyForDispatch), ct);
+            }
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         });
-        if (request.Status is ShipmentStatuses.Failed or ShipmentStatuses.Returned)
-        {
-            await db.WarehouseRepresentativeProfiles
-                .Where(x => x.Id == rep.Id)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsAvailable, true), ct);
-            await db.PharmacySupplyOrders
-                .Where(x => x.Id == shipment.PharmacySupplyOrderId)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, SupplyOrderStatuses.ReadyForDispatch), ct);
-        }
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
 
         shipment.Status = request.Status;
@@ -806,6 +846,10 @@ public sealed class SupplyChainService(
             throw new InvalidOperationException("لا يمكن تأكيد الاستلام قبل وصول المندوب إلى الصيدلية.");
 
         var now = DateTime.UtcNow;
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+        db.ChangeTracker.Clear();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         foreach (var item in order.Items)
         {
@@ -902,6 +946,7 @@ public sealed class SupplyChainService(
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        });
         db.ChangeTracker.Clear();
         try
         {

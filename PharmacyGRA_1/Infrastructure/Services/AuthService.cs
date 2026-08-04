@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Text;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
 using PharmacyProjectGRA.Application.DTOs.Auth;
 using PharmacyProjectGRA.Domain.Constants;
@@ -13,7 +14,8 @@ public class AuthService(
     UserManager<AppUser> userManager,
     SignInManager<AppUser> signInManager,
     PharmacyDbContext context,
-    IJwtTokenGenerator jwtTokenGenerator) : IAuthService
+    IJwtTokenGenerator jwtTokenGenerator,
+    IPasswordResetDeliveryService passwordResetDelivery) : IAuthService
 {
     public async Task<AuthResponse> RegisterUserAsync(RegisterUserRequest request, CancellationToken cancellationToken = default)
     {
@@ -193,6 +195,75 @@ public class AuthService(
             user.PharmacyProfile?.Id,
             user.OrganizationProfile?.Id,
             cancellationToken);
+    }
+
+    public async Task<ForgotPasswordResponse> ForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var user = await userManager.FindByEmailAsync(request.Email.Trim());
+        if (user is null || !user.IsActive || !user.EmailConfirmed)
+        {
+            return new ForgotPasswordResponse();
+        }
+
+        var identityToken = await userManager.GeneratePasswordResetTokenAsync(user);
+        var encodedToken = EncodeToken(identityToken);
+        var developmentToken = await passwordResetDelivery.SendAsync(
+            user,
+            encodedToken,
+            cancellationToken);
+
+        return new ForgotPasswordResponse { DevelopmentToken = developmentToken };
+    }
+
+    public async Task ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var user = await userManager.FindByEmailAsync(request.Email.Trim());
+        if (user is null || !user.IsActive)
+        {
+            throw new InvalidOperationException("رمز الاستعادة غير صالح أو منتهي الصلاحية.");
+        }
+
+        string identityToken;
+        try
+        {
+            identityToken = DecodeToken(request.Token.Trim());
+        }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException("رمز الاستعادة غير صالح أو منتهي الصلاحية.");
+        }
+
+        var result = await userManager.ResetPasswordAsync(user, identityToken, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            if (result.Errors.Any(x => x.Code == "InvalidToken"))
+            {
+                throw new InvalidOperationException("رمز الاستعادة غير صالح أو منتهي الصلاحية.");
+            }
+            throw CreateValidationException(result);
+        }
+
+        await userManager.ResetAccessFailedCountAsync(user);
+        await userManager.SetLockoutEndDateAsync(user, null);
+    }
+
+    private static string EncodeToken(string token) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes(token))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+    private static string DecodeToken(string token)
+    {
+        var base64 = token.Replace('-', '+').Replace('_', '/');
+        base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+        return Encoding.UTF8.GetString(Convert.FromBase64String(base64));
     }
 
     private static InvalidOperationException CreateValidationException(IdentityResult result)

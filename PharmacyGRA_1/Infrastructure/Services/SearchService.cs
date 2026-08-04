@@ -1,12 +1,17 @@
 ﻿using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using PharmacyProjectGRA.Application.Abstractions.Intelligence;
 using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.Search;
+using PharmacyProjectGRA.Application.DTOs.Intelligence;
 using PharmacyProjectGRA.Application.DTOs.Locations;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
+using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Infrastructure.Options;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
@@ -16,8 +21,12 @@ public class SearchService(
     IGooglePlacesService googlePlacesService,
     IPharmacyLocationCacheService pharmacyLocationCacheService,
     IRankingService rankingService,
+    IDrugSearchClient drugSearchClient,
+    IOptions<DrugSearchServiceOptions> drugSearchOptions,
     ILogger<SearchService> logger) : ISearchService
 {
+    private readonly DrugSearchServiceOptions _drugSearchOptions = drugSearchOptions.Value;
+
     public async Task<UserLocationContextDto> GetLocationContextAsync(
         Guid userId,
         UserNearbyPharmaciesRequest request,
@@ -101,6 +110,10 @@ public class SearchService(
         logger.LogInformation("Medicine search loaded user and location context.");
         var (latitude, longitude) = await ResolveLocationAsync(user, request.Latitude, request.Longitude, cancellationToken);
         var normalizedQuery = request.Query.Trim();
+        var normalizedNameQuery = MedicineNameNormalizer.Normalize(normalizedQuery);
+        var aiResolution = await ResolveAiSearchTermsAsync(normalizedQuery, cancellationToken);
+        var aiCanonicalName = aiResolution.CanonicalName;
+        var aiExactNames = aiResolution.ExactNames;
 
         // Keep the inventory lookup intentionally flat. Loading the medicine,
         // pharmacy, ratings and working hours in one graph caused the user search
@@ -115,14 +128,22 @@ public class SearchService(
                 x.PharmacyProfile.IsApproved &&
                 x.PharmacyProfile.AppUser.IsActive &&
                 (x.Medicine.Name.Contains(normalizedQuery) ||
+                 (x.Medicine.ArabicName != null && x.Medicine.ArabicName.Contains(normalizedQuery)) ||
+                 (normalizedNameQuery.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedNameQuery)) ||
                  (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalizedQuery)) ||
-                 (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalizedQuery))))
+                 (x.Medicine.ArabicScientificName != null && x.Medicine.ArabicScientificName.Contains(normalizedQuery)) ||
+                 (normalizedNameQuery.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedNameQuery))) ||
+                 (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalizedQuery)) ||
+                 aiExactNames.Contains(x.Medicine.Name) ||
+                 (aiCanonicalName != null && x.Medicine.Name.Contains(aiCanonicalName))))
             .Select(x => new
             {
                 x.MedicineId,
                 x.PharmacyProfileId,
                 MedicineName = x.Medicine.Name,
+                x.Medicine.ArabicName,
                 x.Medicine.ScientificName,
+                x.Medicine.ArabicScientificName,
                 x.Medicine.Manufacturer,
                 x.Medicine.DosageForm,
                 x.Medicine.Capacity,
@@ -160,7 +181,10 @@ public class SearchService(
             {
                 MedicineId = x.MedicineId,
                 MedicineName = x.MedicineName,
+                ArabicMedicineName = x.ArabicName,
+                MedicineDisplayName = x.ArabicName ?? x.MedicineName,
                 ScientificName = x.ScientificName,
+                ArabicScientificName = x.ArabicScientificName,
                 Manufacturer = x.Manufacturer,
                 DosageForm = x.DosageForm,
                 Capacity = x.Capacity,
@@ -192,6 +216,70 @@ public class SearchService(
         logger.LogInformation("Medicine search completed with {Count} results.", rankedResults.Count);
 
         return rankedResults;
+    }
+
+    private async Task<AiDrugSearchResolution> ResolveAiSearchTermsAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        if (!_drugSearchOptions.Enabled)
+        {
+            return AiDrugSearchResolution.Empty;
+        }
+
+        var response = await drugSearchClient.SearchAsync(
+            query,
+            _drugSearchOptions.CandidateLimit,
+            cancellationToken);
+
+        if (response is null || string.Equals(response.Status, "no_match", StringComparison.OrdinalIgnoreCase))
+        {
+            return AiDrugSearchResolution.Empty;
+        }
+
+        var sourceMatches = string.Equals(response.Status, "keyboard_mismatch", StringComparison.OrdinalIgnoreCase)
+            ? response.KeyboardMatches
+            : response.Matches;
+        var minimumScore = string.Equals(response.Status, "suggestions", StringComparison.OrdinalIgnoreCase)
+            ? _drugSearchOptions.MinimumSuggestionScore
+            : _drugSearchOptions.MinimumMatchScore;
+
+        var acceptedMatches = sourceMatches
+            .Where(x => x.Score >= minimumScore && !string.IsNullOrWhiteSpace(x.Name))
+            .OrderByDescending(x => x.Score)
+            .Take(_drugSearchOptions.CandidateLimit)
+            .ToList();
+
+        if (acceptedMatches.Count == 0)
+        {
+            logger.LogInformation(
+                "Drug AI result for {Query} was ignored because no candidate met the confidence threshold.",
+                query);
+            return AiDrugSearchResolution.Empty;
+        }
+
+        var exactNames = acceptedMatches
+            .SelectMany(x => x.Variants.Append(x.Name))
+            .Where(x => !string.IsNullOrWhiteSpace(x) && x.Length <= 200)
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(30)
+            .ToList();
+
+        var primary = acceptedMatches[0];
+        logger.LogInformation(
+            "Drug AI resolved {Query} to {MedicineName} with score {Score} and status {Status}.",
+            query,
+            primary.Name,
+            primary.Score,
+            response.Status);
+
+        return new AiDrugSearchResolution(primary.Name.Trim(), exactNames);
+    }
+
+    private sealed record AiDrugSearchResolution(string? CanonicalName, IReadOnlyList<string> ExactNames)
+    {
+        public static AiDrugSearchResolution Empty { get; } = new(null, []);
     }
 
     public async Task<IReadOnlyList<UserPharmacySummaryDto>> GetNearestPharmaciesAsync(

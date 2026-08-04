@@ -21,6 +21,9 @@ public class PrescriptionExtractionClient(
         string contentType,
         CancellationToken cancellationToken = default)
     {
+        if (!_options.Enabled)
+            return null;
+
         using var request = new HttpRequestMessage(HttpMethod.Post, "extract-prescription")
         {
             Content = JsonContent.Create(new

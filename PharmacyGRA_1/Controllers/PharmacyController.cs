@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PharmacyProjectGRA.Api.Contracts.Pharmacies;
 using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Medicines;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
@@ -10,7 +11,9 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [ApiController]
 [Route("api/pharmacy")]
 [Authorize(Roles = "Pharmacy")]
-public class PharmacyController(IPharmacyManagementService pharmacyManagementService) : ControllerBase
+public class PharmacyController(
+    IPharmacyManagementService pharmacyManagementService,
+    IPharmacyLicenseVerificationService licenseVerificationService) : ControllerBase
 {
     [HttpGet("me/dashboard")]
     public async Task<IActionResult> GetMyDashboard(CancellationToken cancellationToken) =>
@@ -23,6 +26,43 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
     [HttpPut("me/profile")]
     public async Task<IActionResult> UpdateMyProfile([FromBody] UpdatePharmacyProfileRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.UpdateMyProfileAsync(GetCurrentUserId(), request, cancellationToken)));
+
+    [HttpGet("me/license-verification")]
+    public async Task<IActionResult> GetMyLicenseVerification(CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await licenseVerificationService.GetMineAsync(GetCurrentUserId(), cancellationToken)));
+
+    [HttpPost("me/license-verification")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(9_437_184)]
+    public async Task<IActionResult> SubmitMyLicenseVerification(
+        [FromForm] UploadPharmacyLicenseRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.File is null || request.File.Length <= 0)
+        {
+            return BadRequest(new { error = "Pharmacy license image is required." });
+        }
+
+        await using var stream = request.File.OpenReadStream();
+        return await ExecuteAsync(async () => Accepted(await licenseVerificationService.SubmitAsync(
+            GetCurrentUserId(),
+            request.File.FileName,
+            request.File.ContentType,
+            request.File.Length,
+            stream,
+            cancellationToken)));
+    }
+
+    [HttpGet("me/license-verification/{verificationId:guid}/document")]
+    public async Task<IActionResult> GetMyLicenseDocument(Guid verificationId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            var document = await licenseVerificationService.GetMyDocumentAsync(
+                GetCurrentUserId(),
+                verificationId,
+                cancellationToken);
+            return PhysicalFile(document.AbsolutePath, document.ContentType, document.OriginalFileName);
+        });
 
     [HttpPut("me/location")]
     public async Task<IActionResult> UpdateMyLocation([FromBody] UpdatePharmacyLocationRequest request, CancellationToken cancellationToken) =>
@@ -99,6 +139,10 @@ public class PharmacyController(IPharmacyManagementService pharmacyManagementSer
             return await action();
         }
         catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (FileNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
         }

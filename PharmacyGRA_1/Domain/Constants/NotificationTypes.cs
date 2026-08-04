@@ -6,6 +6,7 @@ public static class NotificationTypes
     public const string MedicineRequestStatusUpdated = "MedicineRequestStatusUpdated";
     public const string MedicineRequestCancelled = "MedicineRequestCancelled";
     public const string PharmacyApprovalUpdated = "PharmacyApprovalUpdated";
+    public const string PharmacyLicenseVerificationUpdated = "PharmacyLicenseVerificationUpdated";
     public const string OrganizationApprovalUpdated = "OrganizationApprovalUpdated";
     public const string OrganizationVerificationReviewed = "OrganizationVerificationReviewed";
     public const string DonationOfferCreated = "DonationOfferCreated";
@@ -19,6 +20,7 @@ public static class NotificationTypes
         MedicineRequestStatusUpdated,
         MedicineRequestCancelled,
         PharmacyApprovalUpdated,
+        PharmacyLicenseVerificationUpdated,
         OrganizationApprovalUpdated,
         OrganizationVerificationReviewed,
         DonationOfferCreated,

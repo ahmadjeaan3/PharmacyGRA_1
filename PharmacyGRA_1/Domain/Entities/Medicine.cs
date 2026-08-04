@@ -5,7 +5,11 @@ namespace PharmacyProjectGRA.Domain.Entities;
 public class Medicine : BaseEntity
 {
     public string Name { get; set; } = string.Empty;
+    public string? ArabicName { get; set; }
+    public string? ArabicNameNormalized { get; set; }
     public string? ScientificName { get; set; }
+    public string? ArabicScientificName { get; set; }
+    public string? ArabicScientificNameNormalized { get; set; }
     public decimal PurchasePrice { get; set; }
     public decimal SellingPrice { get; set; }
     public int QuantityInStock { get; set; }
@@ -16,6 +20,7 @@ public class Medicine : BaseEntity
     public string? Composition { get; set; }
     public string? Description { get; set; }
     public bool RequiresPrescription { get; set; }
+    public ICollection<MedicineAlias> Aliases { get; set; } = [];
     public ICollection<InventoryItem> InventoryItems { get; set; } = [];
     public ICollection<MedicineRequest> MedicineRequests { get; set; } = [];
     public ICollection<MedicineRequest> SuggestedAlternativeForRequests { get; set; } = [];

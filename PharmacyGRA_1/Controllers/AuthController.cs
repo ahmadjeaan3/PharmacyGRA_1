@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Authentication;
 using PharmacyProjectGRA.Application.DTOs.Auth;
 namespace PharmacyProjectGRA.Api.Controllers;
@@ -41,5 +42,24 @@ public class AuthController(IAuthService authService) : ControllerBase
     {
         var response = await authService.LoginAsync(request, cancellationToken);
         return Ok(response);
+    }
+
+    [HttpPost("password/forgot")]
+    [EnableRateLimiting("PasswordReset")]
+    [ProducesResponseType(typeof(ForgotPasswordResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await authService.ForgotPasswordAsync(request, cancellationToken));
+
+    [HttpPost("password/reset")]
+    [EnableRateLimiting("PasswordReset")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> ResetPassword(
+        [FromBody] ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        await authService.ResetPasswordAsync(request, cancellationToken);
+        return NoContent();
     }
 }
