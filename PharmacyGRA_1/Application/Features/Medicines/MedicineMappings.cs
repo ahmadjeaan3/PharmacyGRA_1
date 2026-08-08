@@ -10,6 +10,7 @@ public static class MedicineMappings
     public static CreateMedicineCommand ToCommand(this CreateMedicineRequest request) =>
         new(
             request.Name.Trim(),
+            Normalize(request.Barcode),
             Normalize(request.ArabicName),
             Normalize(request.ScientificName),
             Normalize(request.ArabicScientificName),
@@ -28,6 +29,7 @@ public static class MedicineMappings
         new()
         {
             Name = command.Name,
+            Barcode = command.Barcode,
             ArabicName = command.ArabicName,
             ArabicNameNormalized = NormalizeForSearch(command.ArabicName),
             ScientificName = command.ScientificName,
@@ -50,6 +52,7 @@ public static class MedicineMappings
         {
             Id = medicine.Id,
             Name = medicine.Name,
+            Barcode = medicine.Barcode,
             ArabicName = medicine.ArabicName,
             DisplayName = medicine.ArabicName ?? medicine.Name,
             ScientificName = medicine.ScientificName,

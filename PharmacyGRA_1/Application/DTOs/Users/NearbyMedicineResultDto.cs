@@ -12,7 +12,6 @@ public class NearbyMedicineResultDto
     public string? DosageForm { get; set; }
     public string? Capacity { get; set; }
     public bool RequiresPrescription { get; set; }
-    public int QuantityAvailable { get; set; }
     public bool IsAvailable { get; set; }
     public string AvailabilityStatus { get; set; } = string.Empty;
     public decimal? SellingPrice { get; set; }

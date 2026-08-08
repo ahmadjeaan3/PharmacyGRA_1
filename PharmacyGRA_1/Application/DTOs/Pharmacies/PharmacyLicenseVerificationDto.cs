@@ -25,6 +25,8 @@ public sealed class PharmacyLicenseVerificationDto
     public bool? IsNameMatch { get; set; }
     public string? RejectionReason { get; set; }
     public string? FailureReason { get; set; }
+    public string? ManualReviewNote { get; set; }
+    public DateTime? ManuallyReviewedAtUtc { get; set; }
     public int AttemptCount { get; set; }
     public DateTime SubmittedAtUtc { get; set; }
     public DateTime? ProcessedAtUtc { get; set; }

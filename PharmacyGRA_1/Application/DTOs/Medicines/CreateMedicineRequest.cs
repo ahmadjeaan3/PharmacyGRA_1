@@ -3,6 +3,7 @@ namespace PharmacyProjectGRA.Application.DTOs.Medicines;
 public class CreateMedicineRequest
 {
     public string Name { get; set; } = string.Empty;
+    public string? Barcode { get; set; }
     public string? ArabicName { get; set; }
     public string? ScientificName { get; set; }
     public string? ArabicScientificName { get; set; }

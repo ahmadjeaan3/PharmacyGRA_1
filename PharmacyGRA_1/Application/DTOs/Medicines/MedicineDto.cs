@@ -4,6 +4,7 @@ public class MedicineDto
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string? Barcode { get; set; }
     public string? ArabicName { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string? ScientificName { get; set; }

@@ -224,6 +224,7 @@ internal static class MedicineRequestWorkflowService
             MedicineRequestStatuses.Available => "الدواء متوفر",
             MedicineRequestStatuses.Unavailable => "الدواء غير متوفر",
             MedicineRequestStatuses.Cancelled => "تم إلغاء طلب الدواء",
+            MedicineRequestStatuses.Completed => "تم استلام الدواء",
             _ => "تم تحديث طلب الدواء"
         };
 
@@ -242,6 +243,7 @@ internal static class MedicineRequestWorkflowService
                 $"أفادت {pharmacyName} بعدم توفر {medicineName} واقترحت {suggestedAlternativeMedicine.ArabicName ?? suggestedAlternativeMedicine.Name} بديلًا عنه.",
             MedicineRequestStatuses.Unavailable => $"أفادت {pharmacyName} بعدم توفر دواء {medicineName}.",
             MedicineRequestStatuses.Cancelled => $"تم إلغاء طلب دواء {medicineName}.",
+            MedicineRequestStatuses.Completed => $"تم تأكيد استلام دواء {medicineName} من {pharmacyName}.",
             _ => $"حدّثت {pharmacyName} حالة طلبك لدواء {medicineName}."
         };
 

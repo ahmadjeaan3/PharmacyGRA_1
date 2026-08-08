@@ -7,6 +7,9 @@ public static class PharmacyLicenseVerificationStatuses
     public const string Matched = "Matched";
     public const string NeedsReview = "NeedsReview";
     public const string Failed = "Failed";
+    public const string Rejected = "Rejected";
+    public const string ManuallyApproved = "ManuallyApproved";
+    public const string ManuallyRejected = "ManuallyRejected";
 
     public static readonly IReadOnlyCollection<string> All =
     [
@@ -14,6 +17,9 @@ public static class PharmacyLicenseVerificationStatuses
         Processing,
         Matched,
         NeedsReview,
-        Failed
+        Failed,
+        Rejected,
+        ManuallyApproved,
+        ManuallyRejected
     ];
 }

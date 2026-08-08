@@ -5,6 +5,7 @@ namespace PharmacyProjectGRA.Domain.Entities;
 public class Medicine : BaseEntity
 {
     public string Name { get; set; } = string.Empty;
+    public string? Barcode { get; set; }
     public string? ArabicName { get; set; }
     public string? ArabicNameNormalized { get; set; }
     public string? ScientificName { get; set; }

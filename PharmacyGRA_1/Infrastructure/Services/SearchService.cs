@@ -189,7 +189,6 @@ public class SearchService(
                 DosageForm = x.DosageForm,
                 Capacity = x.Capacity,
                 RequiresPrescription = x.RequiresPrescription,
-                QuantityAvailable = x.QuantityAvailable,
                 IsAvailable = x.QuantityAvailable > 0,
                 AvailabilityStatus = x.QuantityAvailable > 0 ? "InStock" : "OutOfStock",
                 SellingPrice = x.SellingPrice,

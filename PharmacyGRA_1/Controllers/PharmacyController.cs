@@ -128,6 +128,10 @@ public class PharmacyController(
     public async Task<IActionResult> RespondToRequest(Guid requestId, [FromBody] RespondToMedicineRequestRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.RespondToRequestAsync(GetCurrentUserId(), requestId, request, cancellationToken)));
 
+    [HttpPost("me/requests/{requestId:guid}/confirm-pickup")]
+    public async Task<IActionResult> ConfirmMedicinePickup(Guid requestId, CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () => Ok(await pharmacyManagementService.ConfirmMedicinePickupAsync(GetCurrentUserId(), requestId, cancellationToken)));
+
     [HttpGet("catalog/medicines")]
     public async Task<IActionResult> SearchCatalog([FromQuery] MedicineQueryRequest request, CancellationToken cancellationToken) =>
         await ExecuteAsync(async () => Ok(await pharmacyManagementService.SearchCatalogMedicinesAsync(request, cancellationToken)));

@@ -33,6 +33,8 @@ public class PharmacyLicenseVerification : BaseEntity
     public bool? IsNameMatch { get; set; }
     public string? RejectionReason { get; set; }
     public string? FailureReason { get; set; }
+    public string? ManualReviewNote { get; set; }
+    public DateTime? ManuallyReviewedAtUtc { get; set; }
     public string? AiRequestId { get; set; }
     public long? AiLatencyMs { get; set; }
 

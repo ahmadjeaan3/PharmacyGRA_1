@@ -10,7 +10,8 @@ public static class MedicineRequestWorkflow
                 MedicineRequestStatuses.Available,
                 MedicineRequestStatuses.Unavailable,
                 MedicineRequestStatuses.Cancelled
-            ]
+            ],
+            [MedicineRequestStatuses.Available] = [MedicineRequestStatuses.Completed]
         };
 
     public static string Normalize(string? status)
@@ -33,10 +34,15 @@ public static class MedicineRequestWorkflow
             string.Equals(normalized, "Accepted", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(normalized, "Ready", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(normalized, "ReadyForPickup", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(normalized, "Fulfilled", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(normalized, "Completed", StringComparison.OrdinalIgnoreCase))
+            string.Equals(normalized, "Fulfilled", StringComparison.OrdinalIgnoreCase))
         {
             return MedicineRequestStatuses.Available;
+        }
+
+        if (string.Equals(normalized, MedicineRequestStatuses.Completed, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(normalized, "Collected", StringComparison.OrdinalIgnoreCase))
+        {
+            return MedicineRequestStatuses.Completed;
         }
 
         if (string.Equals(normalized, MedicineRequestStatuses.Unavailable, StringComparison.OrdinalIgnoreCase) ||
@@ -75,13 +81,13 @@ public static class MedicineRequestWorkflow
     public static bool IsFinalStatus(string? status)
     {
         var normalized = Normalize(status);
-        return normalized is MedicineRequestStatuses.Available or MedicineRequestStatuses.Unavailable or MedicineRequestStatuses.Cancelled;
+        return normalized is MedicineRequestStatuses.Completed or MedicineRequestStatuses.Unavailable or MedicineRequestStatuses.Cancelled;
     }
 
     public static bool IsActiveStatus(string? status)
     {
         var normalized = Normalize(status);
-        return normalized == MedicineRequestStatuses.Pending;
+        return normalized is MedicineRequestStatuses.Pending or MedicineRequestStatuses.Available;
     }
 
     public static bool CanUserCancel(string? status)
@@ -127,6 +133,7 @@ public static class MedicineRequestWorkflow
             MedicineRequestStatuses.Available => "Available at pharmacy",
             MedicineRequestStatuses.Unavailable => "Not available at pharmacy",
             MedicineRequestStatuses.Cancelled => "Cancelled by patient",
+            MedicineRequestStatuses.Completed => "Collected from pharmacy",
             _ => normalized
         };
     }

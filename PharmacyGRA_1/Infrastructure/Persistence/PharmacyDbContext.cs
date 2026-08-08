@@ -33,6 +33,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<PrescriptionOrderItem> PrescriptionOrderItems => Set<PrescriptionOrderItem>();
     public DbSet<MedicationReminder> MedicationReminders => Set<MedicationReminder>();
     public DbSet<HomeTickerItem> HomeTickerItems => Set<HomeTickerItem>();
+    public DbSet<HomePageVisitor> HomePageVisitors => Set<HomePageVisitor>();
     public DbSet<WarehouseProfile> WarehouseProfiles => Set<WarehouseProfile>();
     public DbSet<WarehouseRepresentativeProfile> WarehouseRepresentativeProfiles => Set<WarehouseRepresentativeProfile>();
     public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
@@ -128,6 +129,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.DocumentSerialNumber).HasMaxLength(100);
             entity.Property(x => x.RejectionReason).HasMaxLength(1000);
             entity.Property(x => x.FailureReason).HasMaxLength(1000);
+            entity.Property(x => x.ManualReviewNote).HasMaxLength(1000);
             entity.Property(x => x.AiRequestId).HasMaxLength(100);
             entity.HasIndex(x => new { x.Status, x.NextAttemptAtUtc });
             entity.HasIndex(x => new { x.PharmacyProfileId, x.IsActive })
@@ -255,6 +257,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
         builder.Entity<Medicine>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(500);
+            entity.Property(x => x.Barcode).HasMaxLength(64);
             entity.Property(x => x.ArabicName).HasMaxLength(500);
             entity.Property(x => x.ArabicNameNormalized).HasMaxLength(500);
             entity.Property(x => x.ScientificName).HasMaxLength(2000);
@@ -269,6 +272,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.Composition).HasMaxLength(2000);
             entity.Property(x => x.Description).HasMaxLength(1000);
             entity.HasIndex(x => x.Name);
+            entity.HasIndex(x => x.Barcode).IsUnique().HasFilter("[Barcode] IS NOT NULL");
             entity.HasIndex(x => x.ArabicNameNormalized);
         });
 
@@ -446,6 +450,14 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
                 .HasForeignKey(x => x.PharmacyProfileId)
                 .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(x => new { x.IsActive, x.SortOrder });
+        });
+
+        builder.Entity<HomePageVisitor>(entity =>
+        {
+            entity.ToTable("HomePageVisitors");
+            entity.Property(x => x.VisitorHash).HasMaxLength(64);
+            entity.HasIndex(x => x.VisitorHash).IsUnique();
+            entity.HasIndex(x => x.LastVisitedAtUtc);
         });
 
         builder.Entity<WarehouseProfile>(entity =>

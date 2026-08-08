@@ -1127,7 +1127,7 @@ public sealed class SupplyChainService(
         var health = !x.IsActive ? "Inactive" : x.ExpiryDateUtc <= DateTime.UtcNow ? "Expired"
             : x.ExpiryDateUtc <= DateTime.UtcNow.AddDays(90) ? "Expiring" : sellable <= 10 ? "LowStock" : "Healthy";
         return new(x.Id, x.MedicineId, x.Medicine.Name, x.BatchNumber, x.QuantityAvailable, x.QuantityReserved,
-            sellable, x.WholesalePrice, x.ExpiryDateUtc, x.StorageLocation, x.IsActive, health);
+            sellable, x.PurchasePrice, x.WholesalePrice, x.ProductionDateUtc, x.ExpiryDateUtc, x.StorageLocation, x.IsActive, health);
     }
 
     private static SupplyOrderDto MapOrder(PharmacySupplyOrder x) => new(

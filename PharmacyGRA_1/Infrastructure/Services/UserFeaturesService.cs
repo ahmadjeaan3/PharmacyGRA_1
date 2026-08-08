@@ -397,10 +397,20 @@ public class UserFeaturesService(
             .FirstOrDefaultAsync(x => x.Id == pharmacyId && x.IsApproved && x.AppUser.IsActive, cancellationToken)
             ?? throw new KeyNotFoundException("Pharmacy was not found.");
 
-        var medicine = await context.Medicines
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == request.MedicineId, cancellationToken)
-            ?? throw new KeyNotFoundException("Medicine was not found.");
+        var inventoryItem = await context.InventoryItems
+            .Include(x => x.Medicine)
+            .FirstOrDefaultAsync(
+                x => x.PharmacyProfileId == pharmacyId &&
+                     x.MedicineId == request.MedicineId,
+                cancellationToken)
+            ?? throw new InvalidOperationException("This medicine is not available in the selected pharmacy inventory.");
+
+        if (!inventoryItem.IsAvailable || inventoryItem.Quantity < request.RequestedQuantity)
+        {
+            throw new InvalidOperationException("The requested quantity is no longer available in this pharmacy.");
+        }
+
+        var medicine = inventoryItem.Medicine;
 
         var user = await context.Users
             .AsNoTracking()
@@ -419,6 +429,10 @@ public class UserFeaturesService(
             StatusUpdatedAtUtc = DateTime.UtcNow
         };
 
+        // A medicine displayed on a pharmacy page is reservable. Deducting it here
+        // prevents two users from receiving the same last unit while the pharmacy prepares it.
+        inventoryItem.Quantity -= request.RequestedQuantity;
+        inventoryItem.IsAvailable = inventoryItem.Quantity > 0;
         await context.MedicineRequests.AddAsync(medicineRequest, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
 
@@ -522,6 +536,18 @@ public class UserFeaturesService(
             ?? throw new KeyNotFoundException("Medicine request was not found.");
 
         MedicineRequestWorkflowService.ApplyUserCancellation(medicineRequest, DateTime.UtcNow);
+
+        var reservedInventoryItem = await context.InventoryItems
+            .FirstOrDefaultAsync(x =>
+                x.PharmacyProfileId == medicineRequest.PharmacyProfileId &&
+                x.MedicineId == medicineRequest.MedicineId,
+                cancellationToken);
+
+        if (reservedInventoryItem is not null)
+        {
+            reservedInventoryItem.Quantity += medicineRequest.RequestedQuantity;
+            reservedInventoryItem.IsAvailable = true;
+        }
 
         await context.SaveChangesAsync(cancellationToken);
 

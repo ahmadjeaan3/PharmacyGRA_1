@@ -212,6 +212,8 @@ public sealed class PharmacyLicenseVerificationService(
             IsNameMatch = verification.IsNameMatch,
             RejectionReason = verification.RejectionReason,
             FailureReason = verification.FailureReason,
+            ManualReviewNote = verification.ManualReviewNote,
+            ManuallyReviewedAtUtc = verification.ManuallyReviewedAtUtc,
             AttemptCount = verification.AttemptCount,
             SubmittedAtUtc = verification.CreatedAtUtc,
             ProcessedAtUtc = verification.ProcessedAtUtc

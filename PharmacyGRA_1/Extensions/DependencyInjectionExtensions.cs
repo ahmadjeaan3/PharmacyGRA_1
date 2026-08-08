@@ -87,8 +87,9 @@ public static class DependencyInjectionExtensions
                 (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
                  (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)),
                 "LicenseAiService:BaseUrl must be an absolute HTTP or HTTPS URL.")
-            .Validate(options => !options.Enabled || options.ApiKey.Trim().Length >= 24,
-                "LicenseAiService:ApiKey must contain at least 24 characters when enabled.")
+            .Validate(options => !options.Enabled || string.IsNullOrWhiteSpace(options.ApiKey) ||
+                options.ApiKey.Trim().Length >= 24,
+                "LicenseAiService:ApiKey must be empty for a localhost-only service or contain at least 24 characters.")
             .Validate(options => options.TimeoutSeconds is >= 10 and <= 300,
                 "LicenseAiService:TimeoutSeconds must be between 10 and 300.")
             .Validate(options => options.PollingIntervalSeconds is >= 2 and <= 60,

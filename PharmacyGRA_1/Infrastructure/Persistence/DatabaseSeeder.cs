@@ -157,6 +157,16 @@ public static class DatabaseSeeder
             }
         }
 
+        if (!isNewUser && !await userManager.CheckPasswordAsync(user, options.Password))
+        {
+            var resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
+            var resetResult = await userManager.ResetPasswordAsync(user, resetToken, options.Password);
+            if (!resetResult.Succeeded)
+            {
+                throw new InvalidOperationException(string.Join(", ", resetResult.Errors.Select(x => x.Description)));
+            }
+        }
+
         if (!await userManager.IsInRoleAsync(user, ApplicationRoles.Admin))
         {
             var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Admin);

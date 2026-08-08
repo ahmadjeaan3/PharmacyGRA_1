@@ -76,9 +76,55 @@ public class AdminManagementService(
 
         var statusChanged = pharmacy.IsApproved != request.IsApproved;
         pharmacy.IsApproved = request.IsApproved;
+        var activeVerification = pharmacy.LicenseVerifications
+            .Where(x => x.IsActive)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .FirstOrDefault();
+
+        if (activeVerification is null)
+        {
+            throw new InvalidOperationException("A license document must be submitted before making an approval decision.");
+        }
+
+        var reason = request.Reason?.Trim();
+        if (request.IsManualDecision)
+        {
+            if (activeVerification.Status is not (
+                PharmacyLicenseVerificationStatuses.Failed or
+                PharmacyLicenseVerificationStatuses.NeedsReview))
+            {
+                throw new InvalidOperationException("A manual decision is only allowed when automatic verification fails or requires review.");
+            }
+
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length < 10)
+            {
+                throw new InvalidOperationException("A manual review note of at least 10 characters is required.");
+            }
+
+            activeVerification.Status = request.IsApproved
+                ? PharmacyLicenseVerificationStatuses.ManuallyApproved
+                : PharmacyLicenseVerificationStatuses.ManuallyRejected;
+            activeVerification.ManualReviewNote = reason;
+            activeVerification.ManuallyReviewedAtUtc = DateTime.UtcNow;
+            activeVerification.ProcessedAtUtc = DateTime.UtcNow;
+            if (!request.IsApproved)
+            {
+                activeVerification.RejectionReason = reason;
+            }
+        }
+        else if (request.IsApproved && activeVerification.Status != PharmacyLicenseVerificationStatuses.Matched)
+        {
+            throw new InvalidOperationException("Automatic approval requires a successful license match. Use a documented manual decision when review is required.");
+        }
+        else if (!request.IsApproved && !string.IsNullOrWhiteSpace(reason))
+        {
+            activeVerification.Status = PharmacyLicenseVerificationStatuses.Rejected;
+            activeVerification.RejectionReason = reason;
+            activeVerification.ProcessedAtUtc = DateTime.UtcNow;
+        }
         await context.SaveChangesAsync(cancellationToken);
 
-        if (statusChanged)
+        if (statusChanged || (!request.IsApproved && !string.IsNullOrWhiteSpace(reason)))
         {
             await notificationService.CreateAsync(
                 pharmacy.AppUserId,
@@ -86,7 +132,7 @@ public class AdminManagementService(
                 "تحديث اعتماد الصيدلية",
                 request.IsApproved
                     ? $"تم اعتماد صيدلية {pharmacy.PharmacyName}."
-                    : $"تم إلغاء اعتماد صيدلية {pharmacy.PharmacyName}.",
+                    : $"تم رفض اعتماد صيدلية {pharmacy.PharmacyName}.{(string.IsNullOrWhiteSpace(reason) ? string.Empty : $" السبب: {reason}")}",
                 pharmacy.Id,
                 nameof(PharmacyProfile),
                 cancellationToken);

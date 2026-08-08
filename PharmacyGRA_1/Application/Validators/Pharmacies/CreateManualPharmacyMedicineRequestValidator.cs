@@ -8,6 +8,7 @@ public class CreateManualPharmacyMedicineRequestValidator : AbstractValidator<Cr
     public CreateManualPharmacyMedicineRequestValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Barcode).MaximumLength(64).Matches("^[0-9A-Za-z-]+$").When(x => !string.IsNullOrWhiteSpace(x.Barcode));
         RuleFor(x => x.ScientificName).MaximumLength(2000);
         RuleFor(x => x.ArabicName).MaximumLength(500);
         RuleFor(x => x.ArabicScientificName).MaximumLength(2000);

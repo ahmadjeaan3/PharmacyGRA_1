@@ -471,6 +471,36 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("DonationCampaigns", (string)null);
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.HomePageVisitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastVisitedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("VisitCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("VisitorHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LastVisitedAtUtc");
+
+                    b.HasIndex("VisitorHash")
+                        .IsUnique();
+
+                    b.ToTable("HomePageVisitors", (string)null);
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.HomeTickerItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -653,6 +683,10 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("Capacity")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -704,6 +738,10 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ArabicNameNormalized");
+
+                    b.HasIndex("Barcode")
+                        .IsUnique()
+                        .HasFilter("[Barcode] IS NOT NULL");
 
                     b.HasIndex("Name");
 
@@ -1380,6 +1418,13 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit");
 
                     b.Property<DateTime?>("LastAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ManualReviewNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("ManuallyReviewedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<double?>("MatchScore")
