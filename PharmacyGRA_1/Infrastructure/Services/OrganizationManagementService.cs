@@ -265,6 +265,126 @@ public class OrganizationManagementService(
         return MapCampaign(campaign);
     }
 
+    public async Task<DonationCampaignDto> UpdateCampaignAsync(
+        Guid userId,
+        Guid campaignId,
+        UpdateDonationCampaignRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var organization = await GetOwnedOrganizationAsync(
+            userId,
+            requireApproved: true,
+            cancellationToken);
+
+        var campaign = await context.DonationCampaigns
+            .Include(x => x.OrganizationProfile)
+            .FirstOrDefaultAsync(
+                x =>
+                    x.Id == campaignId &&
+                    x.OrganizationProfileId == organization.Id,
+                cancellationToken)
+            ?? throw new KeyNotFoundException(
+                "Donation campaign was not found.");
+
+        var title = request.Title?.Trim();
+        var description = request.Description?.Trim();
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new InvalidOperationException(
+                "Campaign title is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            throw new InvalidOperationException(
+                "Campaign description is required.");
+        }
+
+        if (
+            request.StartsAtUtc.HasValue &&
+            request.EndsAtUtc.HasValue &&
+            request.EndsAtUtc.Value <= request.StartsAtUtc.Value)
+        {
+            throw new InvalidOperationException(
+                "Campaign end date must be after its start date.");
+        }
+
+        campaign.Title = title;
+        campaign.Description = description;
+        campaign.RequestedMedicinesSummary =
+            NormalizeOptionalText(
+                request.RequestedMedicinesSummary);
+        campaign.City =
+            NormalizeOptionalText(request.City) ??
+            organization.City;
+        campaign.Area =
+            NormalizeOptionalText(request.Area) ??
+            organization.Area;
+        campaign.IsUrgent = request.IsUrgent;
+        campaign.AcceptsPublicDonations =
+            request.AcceptsPublicDonations;
+        campaign.StartsAtUtc =
+            request.StartsAtUtc;
+        campaign.EndsAtUtc =
+            request.EndsAtUtc;
+
+        await context.SaveChangesAsync(
+            cancellationToken);
+
+        return MapCampaign(campaign);
+    }
+
+    public async Task DeleteCampaignAsync(
+        Guid userId,
+        Guid campaignId,
+        CancellationToken cancellationToken = default)
+    {
+        var organization = await GetOwnedOrganizationAsync(
+            userId,
+            requireApproved: true,
+            cancellationToken);
+
+        var campaign = await context.DonationCampaigns
+            .FirstOrDefaultAsync(
+                x =>
+                    x.Id == campaignId &&
+                    x.OrganizationProfileId == organization.Id,
+                cancellationToken)
+            ?? throw new KeyNotFoundException(
+                "Donation campaign was not found.");
+
+        var hasDonationOffers =
+            await context.MedicineDonationOffers
+                .AnyAsync(
+                    x =>
+                        x.DonationCampaignId ==
+                        campaign.Id,
+                    cancellationToken);
+
+        var hasAssistanceRequests =
+            await context.MedicineAssistanceRequests
+                .AnyAsync(
+                    x =>
+                        x.DonationCampaignId ==
+                        campaign.Id,
+                    cancellationToken);
+
+        if (
+            hasDonationOffers ||
+            hasAssistanceRequests)
+        {
+            throw new InvalidOperationException(
+                "Campaign cannot be deleted because it has related donation offers or assistance requests. Close or cancel it instead.");
+        }
+
+        context.DonationCampaigns.Remove(
+            campaign);
+
+        await context.SaveChangesAsync(
+            cancellationToken);
+    }
+
     public async Task<DonationCampaignDto> UpdateCampaignStatusAsync(
         Guid userId,
         Guid campaignId,

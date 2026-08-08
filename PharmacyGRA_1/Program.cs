@@ -25,7 +25,10 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
-app.UseCors("FrontendApp");
+app.UseCors(policy =>
+    policy.AllowAnyOrigin()
+          .AllowAnyMethod()
+          .AllowAnyHeader());
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<ActiveAccountMiddleware>();
