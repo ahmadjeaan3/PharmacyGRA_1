@@ -42,6 +42,7 @@ public static class DatabaseSeeder
             }
         }
 
+        await EnsureProfileRolesAsync(context, userManager, cancellationToken);
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
         await EnsureMedicineCatalogAsync(scope.ServiceProvider, cancellationToken);
     }
@@ -93,6 +94,37 @@ public static class DatabaseSeeder
             result.InsertedCount,
             result.UpdatedCount,
             result.ArabicNamesImportedCount);
+    }
+
+    private static async Task EnsureProfileRolesAsync(
+        PharmacyDbContext context,
+        UserManager<AppUser> userManager,
+        CancellationToken cancellationToken)
+    {
+        var assignments = new[]
+        {
+            (Role: ApplicationRoles.Pharmacy, UserIds: await context.PharmacyProfiles.AsNoTracking().Select(x => x.AppUserId).ToListAsync(cancellationToken)),
+            (Role: ApplicationRoles.Organization, UserIds: await context.OrganizationProfiles.AsNoTracking().Select(x => x.AppUserId).ToListAsync(cancellationToken)),
+            (Role: ApplicationRoles.Warehouse, UserIds: await context.WarehouseProfiles.AsNoTracking().Select(x => x.AppUserId).ToListAsync(cancellationToken)),
+            (Role: ApplicationRoles.Representative, UserIds: await context.WarehouseRepresentativeProfiles.AsNoTracking().Select(x => x.AppUserId).ToListAsync(cancellationToken))
+        };
+
+        foreach (var assignment in assignments)
+        {
+            foreach (var userId in assignment.UserIds.Distinct())
+            {
+                var user = await userManager.FindByIdAsync(userId.ToString());
+                if (user is null || await userManager.IsInRoleAsync(user, assignment.Role)) continue;
+
+                var result = await userManager.AddToRoleAsync(user, assignment.Role);
+                if (!result.Succeeded)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to restore the {assignment.Role} role for {userId}: " +
+                        string.Join(", ", result.Errors.Select(x => x.Description)));
+                }
+            }
+        }
     }
 
     private static async Task EnsureDatabaseExistsAsync(

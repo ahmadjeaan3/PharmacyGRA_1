@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using PharmacyProjectGRA.Application.Abstractions.Notifications;
+using PharmacyProjectGRA.Application.Abstractions.Locations;
 using PharmacyProjectGRA.Application.Abstractions.SupplyChain;
 using PharmacyProjectGRA.Application.DTOs.SupplyChain;
 using PharmacyProjectGRA.Domain.Constants;
@@ -16,6 +17,7 @@ public sealed class SupplyChainService(
     PharmacyDbContext db,
     UserManager<AppUser> userManager,
     INotificationService notifications,
+    IRoutingService routingService,
     Microsoft.Extensions.Logging.ILogger<SupplyChainService> logger) : ISupplyChainService
 {
     public async Task<SupplyDashboardDto> GetWarehouseDashboardAsync(Guid userId, CancellationToken ct)
@@ -738,6 +740,8 @@ public sealed class SupplyChainService(
         if (shipment.Status is ShipmentStatuses.Delivered or ShipmentStatuses.Failed or ShipmentStatuses.Returned)
             throw new InvalidOperationException("هذه الشحنة مغلقة ولا يمكن تعديل حالتها.");
         var isExceptionalStatus = request.Status is ShipmentStatuses.Failed or ShipmentStatuses.Returned;
+        if (isExceptionalStatus && string.IsNullOrWhiteSpace(request.Note))
+            throw new InvalidOperationException("يجب توضيح سبب تعذر التسليم أو إعادة الشحنة.");
         if (!isExceptionalStatus && request.Status != expectedNextStatus)
             throw new InvalidOperationException("لا يمكن تجاوز مراحل الشحنة. حدّثها بالترتيب من التحميل إلى الانطلاق ثم الوصول.");
 
@@ -826,6 +830,46 @@ public sealed class SupplyChainService(
             db.ChangeTracker.Clear();
         }
         return MapOrder(await FindOrderAsync(shipment.PharmacySupplyOrderId, ct));
+    }
+
+    public async Task<RepresentativeRouteDto> GetRepresentativeRouteAsync(
+        Guid representativeUserId,
+        Guid shipmentId,
+        RepresentativeRouteRequest request,
+        CancellationToken ct)
+    {
+        var representative = await RepresentativeAsync(representativeUserId, ct);
+        var shipment = await db.DeliveryShipments.AsNoTracking()
+            .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile)
+            .SingleOrDefaultAsync(
+                x => x.Id == shipmentId && x.RepresentativeProfileId == representative.Id,
+                ct)
+            ?? throw new KeyNotFoundException("Shipment was not found.");
+
+        var pharmacy = shipment.PharmacySupplyOrder.PharmacyProfile;
+        if (pharmacy.Latitude is null || pharmacy.Longitude is null)
+            throw new InvalidOperationException("موقع الصيدلية غير محدد، يرجى التواصل معها قبل الانطلاق.");
+
+        var route = await routingService.GetDrivingRouteAsync(
+            request.Latitude,
+            request.Longitude,
+            pharmacy.Latitude.Value,
+            pharmacy.Longitude.Value,
+            ct);
+
+        return new RepresentativeRouteDto(
+            shipment.Id,
+            shipment.ShipmentCode,
+            pharmacy.PharmacyName,
+            pharmacy.Address,
+            request.Latitude,
+            request.Longitude,
+            pharmacy.Latitude.Value,
+            pharmacy.Longitude.Value,
+            route is not null,
+            route?.DistanceMeters ?? 0,
+            route?.DurationSeconds,
+            route?.Coordinates.Select(x => new RepresentativeRoutePointDto(x.Latitude, x.Longitude)).ToList() ?? []);
     }
 
     public async Task<SupplyOrderDto> ConfirmDeliveryAsync(Guid pharmacyUserId, Guid shipmentId, ConfirmDeliveryRequest request, CancellationToken ct)
@@ -968,6 +1012,17 @@ public sealed class SupplyChainService(
         if (order.PharmacyProfileId != pharmacy.Id || order.Status != SupplyOrderStatuses.Delivered) throw new InvalidOperationException("Only delivered orders can be returned.");
         var item = order.Items.SingleOrDefault(x => x.Id == request.OrderItemId) ?? throw new KeyNotFoundException("Order item was not found.");
         if (request.Quantity <= 0 || request.Quantity > item.DeliveredQuantity) throw new InvalidOperationException("Invalid return quantity.");
+        var alreadyRequested = await db.SupplyReturns
+            .Where(x => x.PharmacySupplyOrderItemId == item.Id && x.Status != SupplyReturnStatuses.Rejected)
+            .SumAsync(x => (int?)x.Quantity, ct) ?? 0;
+        if (alreadyRequested + request.Quantity > item.DeliveredQuantity)
+            throw new InvalidOperationException("الكمية المطلوبة للإرجاع تتجاوز الكمية المستلمة المتبقية.");
+        var pharmacyStock = await db.InventoryItems.AsNoTracking()
+            .Where(x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == item.MedicineId)
+            .Select(x => (int?)x.Quantity)
+            .SingleOrDefaultAsync(ct) ?? 0;
+        if (pharmacyStock < request.Quantity)
+            throw new InvalidOperationException("مخزون الصيدلية الحالي لا يكفي لإرجاع هذه الكمية.");
         var entity = new SupplyReturn { PharmacySupplyOrderId = order.Id, PharmacySupplyOrderItemId = item.Id, Quantity = request.Quantity, Reason = request.Reason.Trim() };
         db.SupplyReturns.Add(entity);
         await db.SaveChangesAsync(ct);
@@ -978,7 +1033,9 @@ public sealed class SupplyChainService(
 
     public async Task<IReadOnlyList<SupplyReturnDto>> GetReturnsAsync(Guid userId, string role, CancellationToken ct)
     {
-        var source = db.SupplyReturns.AsNoTracking().Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items)
+        var source = db.SupplyReturns.AsNoTracking()
+            .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile)
+            .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile)
             .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine).AsQueryable();
         source = role == ApplicationRoles.Warehouse
             ? source.Where(x => x.PharmacySupplyOrder.WarehouseProfile.AppUserId == userId)
@@ -993,14 +1050,57 @@ public sealed class SupplyChainService(
     {
         var warehouse = await WarehouseAsync(warehouseUserId, ct);
         var entity = await db.SupplyReturns.Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile)
+            .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile)
             .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine)
             .SingleOrDefaultAsync(x => x.Id == returnId && x.PharmacySupplyOrder.WarehouseProfileId == warehouse.Id, ct)
             ?? throw new KeyNotFoundException("Return was not found.");
-        if (!new[] { SupplyReturnStatuses.Approved, SupplyReturnStatuses.Rejected, SupplyReturnStatuses.Collected, SupplyReturnStatuses.Completed }.Contains(request.Status))
-            throw new InvalidOperationException("Unsupported return status.");
-        entity.Status = request.Status;
-        entity.ReviewNote = request.Note?.Trim();
-        await db.SaveChangesAsync(ct);
+        var allowedNextStatuses = entity.Status switch
+        {
+            SupplyReturnStatuses.Requested => new[] { SupplyReturnStatuses.Approved, SupplyReturnStatuses.Rejected },
+            SupplyReturnStatuses.Approved => new[] { SupplyReturnStatuses.Collected },
+            SupplyReturnStatuses.Collected => new[] { SupplyReturnStatuses.Completed },
+            _ => []
+        };
+        if (!allowedNextStatuses.Contains(request.Status))
+            throw new InvalidOperationException("انتقال حالة المرتجع غير مسموح. حدّث القائمة ثم اتبع خطوات المعالجة بالترتيب.");
+        var reviewNote = request.Note?.Trim();
+        if (request.Status == SupplyReturnStatuses.Rejected && string.IsNullOrWhiteSpace(reviewNote))
+            throw new InvalidOperationException("سبب رفض المرتجع مطلوب.");
+
+        if (request.Status == SupplyReturnStatuses.Completed)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var item = entity.PharmacySupplyOrderItem;
+            if (item.MedicineBatchId is not Guid batchId)
+                throw new InvalidOperationException("لا يمكن إعادة الكمية لأن دفعة التوريد غير معروفة.");
+
+            var inventoryRows = await db.InventoryItems
+                .Where(x => x.PharmacyProfileId == entity.PharmacySupplyOrder.PharmacyProfileId &&
+                            x.MedicineId == item.MedicineId && x.Quantity >= entity.Quantity)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Quantity, x => x.Quantity - entity.Quantity)
+                    .SetProperty(x => x.IsAvailable, x => x.Quantity - entity.Quantity > 0), ct);
+            if (inventoryRows == 0)
+                throw new InvalidOperationException("مخزون الصيدلية لم يعد يحتوي الكمية المطلوبة لإكمال المرتجع.");
+
+            var batchRows = await db.MedicineBatches
+                .Where(x => x.Id == batchId && x.WarehouseProfileId == warehouse.Id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable + entity.Quantity), ct);
+            if (batchRows == 0)
+                throw new InvalidOperationException("تعذر العثور على دفعة المستودع المرتبطة بالمرتجع.");
+
+            entity.Status = request.Status;
+            entity.ReviewNote = reviewNote;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        else
+        {
+            entity.Status = request.Status;
+            entity.ReviewNote = reviewNote;
+            await db.SaveChangesAsync(ct);
+        }
         await notifications.CreateAsync(entity.PharmacySupplyOrder.PharmacyProfile.AppUserId, "SupplyReturn", "تحديث طلب المرتجع",
             $"حالة المرتجع أصبحت {request.Status}.", entity.Id, nameof(SupplyReturn), ct);
         return MapReturn(entity, entity.PharmacySupplyOrder, entity.PharmacySupplyOrderItem);
@@ -1265,7 +1365,9 @@ public sealed class SupplyChainService(
             .ToList());
 
     private static SupplyReturnDto MapReturn(SupplyReturn x, PharmacySupplyOrder order, PharmacySupplyOrderItem item) =>
-        new(x.Id, order.OrderCode, item.Medicine.Name, x.Quantity, x.Reason, x.Status, x.ReviewNote, x.CreatedAtUtc);
+        new(x.Id, item.Id, order.OrderCode, order.PharmacyProfile.PharmacyName, order.WarehouseProfile.WarehouseName,
+            item.Medicine.Name, x.Quantity, item.UnitPrice, item.UnitPrice * x.Quantity,
+            x.Reason, x.Status, x.ReviewNote, x.CreatedAtUtc);
 
     private static MedicineRecallDto MapRecall(MedicineRecall x, MedicineBatch batch) =>
         new(x.Id, batch.Id, batch.BatchNumber, batch.Medicine.Name, x.Reason, x.Severity, x.Status, x.InitiatedAtUtc);

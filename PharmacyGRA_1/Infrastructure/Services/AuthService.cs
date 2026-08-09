@@ -174,6 +174,7 @@ public class AuthService(
             .Include(x => x.PharmacyProfile)
             .Include(x => x.OrganizationProfile)
             .Include(x => x.WarehouseProfile)
+            .Include(x => x.RepresentativeProfile)
             .FirstOrDefaultAsync(x => x.Email == request.Email.Trim(), cancellationToken)
             ?? throw new UnauthorizedAccessException("Invalid email or password.");
 
@@ -189,6 +190,30 @@ public class AuthService(
         }
 
         var roles = (await userManager.GetRolesAsync(user)).ToList();
+        if (user.WarehouseProfile is not null && !roles.Contains(ApplicationRoles.Warehouse))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Warehouse);
+            if (!roleResult.Succeeded) throw CreateValidationException(roleResult);
+            roles.Add(ApplicationRoles.Warehouse);
+        }
+        if (user.PharmacyProfile is not null && !roles.Contains(ApplicationRoles.Pharmacy))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Pharmacy);
+            if (!roleResult.Succeeded) throw CreateValidationException(roleResult);
+            roles.Add(ApplicationRoles.Pharmacy);
+        }
+        if (user.OrganizationProfile is not null && !roles.Contains(ApplicationRoles.Organization))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Organization);
+            if (!roleResult.Succeeded) throw CreateValidationException(roleResult);
+            roles.Add(ApplicationRoles.Organization);
+        }
+        if (user.RepresentativeProfile is not null && !roles.Contains(ApplicationRoles.Representative))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, ApplicationRoles.Representative);
+            if (!roleResult.Succeeded) throw CreateValidationException(roleResult);
+            roles.Add(ApplicationRoles.Representative);
+        }
         return await jwtTokenGenerator.GenerateAsync(
             user,
             roles,

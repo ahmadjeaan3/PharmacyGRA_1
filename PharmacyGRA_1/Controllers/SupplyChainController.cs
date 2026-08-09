@@ -71,6 +71,10 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
     [HttpPut("representative/shipments/{id:guid}/status"), Authorize(Roles = ApplicationRoles.Representative)]
     public Task<IActionResult> ShipmentStatus(Guid id, [FromBody] UpdateShipmentStatusRequest request, CancellationToken ct) => Run(() => service.UpdateShipmentStatusAsync(UserId(), id, request, ct));
 
+    [HttpGet("representative/shipments/{id:guid}/route"), Authorize(Roles = ApplicationRoles.Representative)]
+    public Task<IActionResult> RepresentativeRoute(Guid id, [FromQuery] RepresentativeRouteRequest request, CancellationToken ct) =>
+        Run(() => service.GetRepresentativeRouteAsync(UserId(), id, request, ct));
+
     [HttpPost("pharmacy/shipments/{id:guid}/confirm"), Authorize(Roles = ApplicationRoles.Pharmacy)]
     public Task<IActionResult> Confirm(Guid id, [FromBody] ConfirmDeliveryRequest request, CancellationToken ct) => Run(() => service.ConfirmDeliveryAsync(UserId(), id, request, ct));
 
@@ -94,7 +98,18 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
 
     private Guid UserId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
         ? id : throw new UnauthorizedAccessException("Authenticated user identifier is missing.");
-    private string Role() => User.FindFirstValue(ClaimTypes.Role) ?? throw new UnauthorizedAccessException("Role is missing.");
+    private string Role()
+    {
+        var roles = User.FindAll(ClaimTypes.Role).Select(x => x.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var role = new[]
+        {
+            ApplicationRoles.Admin,
+            ApplicationRoles.Warehouse,
+            ApplicationRoles.Representative,
+            ApplicationRoles.Pharmacy
+        }.FirstOrDefault(roles.Contains);
+        return role ?? throw new UnauthorizedAccessException("Role is missing.");
+    }
 
     private async Task<IActionResult> Run<T>(Func<Task<T>> action)
     {

@@ -112,6 +112,21 @@ public sealed record SupplyOrderDto(
 public sealed record UpdateSupplyOrderStatusRequest(string Status, string? Note);
 public sealed record AssignShipmentRequest(Guid RepresentativeProfileId, int PackageCount);
 public sealed record UpdateShipmentStatusRequest(string Status, string? Note, double? Latitude, double? Longitude);
+public sealed record RepresentativeRouteRequest(double Latitude, double Longitude);
+public sealed record RepresentativeRoutePointDto(double Latitude, double Longitude);
+public sealed record RepresentativeRouteDto(
+    Guid ShipmentId,
+    string ShipmentCode,
+    string PharmacyName,
+    string PharmacyAddress,
+    double OriginLatitude,
+    double OriginLongitude,
+    double DestinationLatitude,
+    double DestinationLongitude,
+    bool RouteAvailable,
+    double DistanceMeters,
+    double? DurationSeconds,
+    IReadOnlyList<RepresentativeRoutePointDto> Path);
 public sealed record ConfirmDeliveryRequest(string QrToken, string? ProofNote);
 
 public sealed record RepresentativeDto(
@@ -199,9 +214,14 @@ public sealed record CreateSupplyReturnRequest(Guid OrderItemId, int Quantity, s
 public sealed record ReviewSupplyReturnRequest(string Status, string? Note);
 public sealed record SupplyReturnDto(
     Guid Id,
+    Guid OrderItemId,
     string OrderCode,
+    string PharmacyName,
+    string WarehouseName,
     string MedicineName,
     int Quantity,
+    decimal UnitPrice,
+    decimal RefundAmount,
     string Reason,
     string Status,
     string? ReviewNote,

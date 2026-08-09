@@ -21,6 +21,7 @@ public interface ISupplyChainService
     Task<SupplyInvoiceDto> UpdateInvoiceAsync(Guid warehouseUserId, Guid invoiceId, UpdateSupplyInvoiceRequest request, CancellationToken ct);
     Task<SupplyInvoiceDto> RecordPaymentAsync(Guid userId, string role, Guid invoiceId, RecordSupplyPaymentRequest request, CancellationToken ct);
     Task<SupplyOrderDto> UpdateShipmentStatusAsync(Guid representativeUserId, Guid shipmentId, UpdateShipmentStatusRequest request, CancellationToken ct);
+    Task<RepresentativeRouteDto> GetRepresentativeRouteAsync(Guid representativeUserId, Guid shipmentId, RepresentativeRouteRequest request, CancellationToken ct);
     Task<SupplyOrderDto> ConfirmDeliveryAsync(Guid pharmacyUserId, Guid shipmentId, ConfirmDeliveryRequest request, CancellationToken ct);
     Task<SupplyReturnDto> CreateReturnAsync(Guid pharmacyUserId, Guid orderId, CreateSupplyReturnRequest request, CancellationToken ct);
     Task<IReadOnlyList<SupplyReturnDto>> GetReturnsAsync(Guid userId, string role, CancellationToken ct);
