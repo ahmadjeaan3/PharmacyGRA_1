@@ -16,13 +16,19 @@
 - Rate limiting وAPI key اختياري وSession ID مولد من السيرفر.
 - Streaming حقيقي باستخدام Server-Sent Events.
 
-## بنية CSV المطلوبة
+## بيانات الأدوية العربية
 
 ضع الملف في `Data/local_clean.csv`. الحقول المدعومة:
 
 ```text
-medicineName,activeIngredient,form,strength,manufacturer,package,source
+medicineName,arabicName,activeIngredient,form,strength,manufacturer,package,source
 ```
+
+يُحفظ قاموس الأسماء التجارية العربية المعتمد في `Data/arabic_names.json`، ويُدمج
+تلقائياً مع `local_clean.csv` عند الإقلاع. يدخل `arabicName` في الفهرسة والبحث
+الهجين والمصادر المعادة وقراءة الوصفات، لذلك يمكن للمستخدم إدخال الاسم العربي
+حتى عندما يكون الاسم الأساسي في CSV باللغة الإنكليزية. عند تعديل CSV أو قاموس
+الأسماء العربية يُعاد بناء Embeddings تلقائياً في أول تشغيل فقط.
 
 أي عمود ناقص سيملأ بـ `غير متوفر`، لكن جودة الإجابة تعتمد على جودة البيانات نفسها.
 

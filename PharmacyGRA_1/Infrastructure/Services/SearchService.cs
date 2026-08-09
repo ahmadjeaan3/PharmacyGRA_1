@@ -239,12 +239,12 @@ public class SearchService(
         var sourceMatches = string.Equals(response.Status, "keyboard_mismatch", StringComparison.OrdinalIgnoreCase)
             ? response.KeyboardMatches
             : response.Matches;
-        var minimumScore = string.Equals(response.Status, "suggestions", StringComparison.OrdinalIgnoreCase)
+        var minimumScore = response.Status.Contains("suggestion", StringComparison.OrdinalIgnoreCase)
             ? _drugSearchOptions.MinimumSuggestionScore
             : _drugSearchOptions.MinimumMatchScore;
 
         var acceptedMatches = sourceMatches
-            .Where(x => x.Score >= minimumScore && !string.IsNullOrWhiteSpace(x.Name))
+            .Where(x => x.Score >= minimumScore && IsUsableAiMedicineName(x.Name))
             .OrderByDescending(x => x.Score)
             .Take(_drugSearchOptions.CandidateLimit)
             .ToList();
@@ -274,6 +274,12 @@ public class SearchService(
             response.Status);
 
         return new AiDrugSearchResolution(primary.Name.Trim(), exactNames);
+    }
+
+    private static bool IsUsableAiMedicineName(string? value)
+    {
+        var normalized = value?.Trim();
+        return normalized is { Length: >= 2 } && normalized.Any(char.IsLetterOrDigit);
     }
 
     private sealed record AiDrugSearchResolution(string? CanonicalName, IReadOnlyList<string> ExactNames)

@@ -5,6 +5,7 @@ from app import (
     StockoutPredictionRequest,
     calculate_stockout_prediction,
     classify_safety,
+    extract_json_payload,
     normalize_text,
     settings,
 )
@@ -12,6 +13,12 @@ from app import (
 
 def test_arabic_normalization():
     assert normalize_text("أقراص 500 ملغ") == "اقراص 500 mg"
+
+
+def test_extract_json_payload_accepts_markdown_fence_and_leading_text():
+    fenced = 'Here is the JSON requested:\n```json\n{"search_query":"Panadol 500"}\n```'
+
+    assert extract_json_payload(fenced) == '{"search_query":"Panadol 500"}'
 
 
 def test_name_is_not_poison_false_positive():
@@ -64,6 +71,7 @@ def test_alternatives_require_same_ingredient_strength_and_form():
         [
             {
                 "medicineName": "Brand A",
+                "arabicName": "براند أ",
                 "activeIngredient": "Paracetamol",
                 "strength": "500 mg",
                 "form": "tablet",
@@ -72,6 +80,7 @@ def test_alternatives_require_same_ingredient_strength_and_form():
             },
             {
                 "medicineName": "Brand B",
+                "arabicName": "براند ب",
                 "activeIngredient": "Paracetamol",
                 "strength": "500 mg",
                 "form": "tablet",
@@ -80,6 +89,7 @@ def test_alternatives_require_same_ingredient_strength_and_form():
             },
             {
                 "medicineName": "Brand C",
+                "arabicName": "براند ج",
                 "activeIngredient": "Paracetamol",
                 "strength": "250 mg",
                 "form": "tablet",
@@ -94,3 +104,6 @@ def test_alternatives_require_same_ingredient_strength_and_form():
     assert result.status == "alternatives_found"
     assert [item.medicineName for item in result.alternatives] == ["Brand B"]
     assert result.alternatives[0].matchScore == 1
+
+    arabic_result = index.find_alternatives("براند أ", 5)
+    assert [item.medicineName for item in arabic_result.alternatives] == ["Brand B"]

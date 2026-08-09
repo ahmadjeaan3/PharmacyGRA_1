@@ -8,7 +8,7 @@ public sealed class MedicineRequestWorkflowTests
     [InlineData("Pending", MedicineRequestStatuses.Pending)]
     [InlineData("Seen", MedicineRequestStatuses.Pending)]
     [InlineData("ReadyForPickup", MedicineRequestStatuses.Available)]
-    [InlineData("Completed", MedicineRequestStatuses.Available)]
+    [InlineData("Completed", MedicineRequestStatuses.Completed)]
     [InlineData("OutOfStock", MedicineRequestStatuses.Unavailable)]
     [InlineData("Rejected", MedicineRequestStatuses.Unavailable)]
     [InlineData("Cancelled", MedicineRequestStatuses.Cancelled)]

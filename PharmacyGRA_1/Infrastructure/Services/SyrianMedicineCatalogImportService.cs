@@ -65,7 +65,7 @@ public sealed partial class SyrianMedicineCatalogImportService(PharmacyDbContext
         var duplicatedDatabaseKeys = lookup.Count(x => x.Value.Count > 1);
         if (duplicatedDatabaseKeys > 0)
         {
-            warnings.Add($"توجد {duplicatedDatabaseKeys} مجموعة مكررة مسبقاً في قاعدة البيانات؛ تم تحديث أقدم سجل فقط دون حذف أي بيانات.");
+            warnings.Add($"توجد {duplicatedDatabaseKeys} مجموعة مكررة مسبقاً في قاعدة البيانات؛ تم تحديث الحقول العربية لجميع السجلات المتطابقة دون حذف أي بيانات.");
         }
 
         var inserted = 0;
@@ -99,8 +99,21 @@ public sealed partial class SyrianMedicineCatalogImportService(PharmacyDbContext
             }
             var addedAliases = AddAliases(existing, sourceRow.Aliases);
             aliasesImported += addedAliases;
+            var anyCandidateChanged = changed.AnyChange || addedAliases > 0;
 
-            if (changed.AnyChange || addedAliases > 0)
+            foreach (var duplicate in candidates.Skip(1))
+            {
+                var duplicateChanged = UpdateLocalization(duplicate, sourceRow);
+                if (sourceRow.ArabicName is not null && duplicateChanged.ArabicNameChanged)
+                {
+                    arabicNamesImported++;
+                }
+                var duplicateAliases = AddAliases(duplicate, sourceRow.Aliases);
+                aliasesImported += duplicateAliases;
+                anyCandidateChanged |= duplicateChanged.AnyChange || duplicateAliases > 0;
+            }
+
+            if (anyCandidateChanged)
             {
                 updated++;
             }
@@ -176,7 +189,12 @@ public sealed partial class SyrianMedicineCatalogImportService(PharmacyDbContext
             var capacityColumn = FindColumn(headerMap, "سعه", "السعه", "capacity", "strength");
             var manufacturerColumn = FindColumn(headerMap, "معمل", "المعمل", "manufacturer");
             var compositionColumn = FindColumn(headerMap, "التركيب", "الاسم العلمي", "composition", "scientificname");
-            var arabicNameColumn = FindColumn(headerMap, "الاسم العربي", "اسم الدواء بالعربي", "arabicname");
+            var arabicNameColumn = FindColumn(
+                headerMap,
+                "الاسم العربي",
+                "الاسم بالعربي",
+                "اسم الدواء بالعربي",
+                "arabicname");
             var arabicScientificColumn = FindColumn(headerMap, "الاسم العلمي العربي", "arabicscientificname");
             var aliasesColumn = FindColumn(headerMap, "المرادفات", "الاسماء البديله", "aliases");
 
@@ -266,7 +284,6 @@ public sealed partial class SyrianMedicineCatalogImportService(PharmacyDbContext
     private static UpdateState UpdateMedicine(Medicine medicine, CatalogRow row, bool hasAmbiguousPrice)
     {
         var anyChange = false;
-        var arabicNameChanged = false;
         if (TryUpdate(medicine.ScientificName, row.ScientificName, out var scientificName))
         {
             medicine.ScientificName = scientificName;
@@ -312,6 +329,16 @@ public sealed partial class SyrianMedicineCatalogImportService(PharmacyDbContext
             }
         }
 
+        var localization = UpdateLocalization(medicine, row);
+        anyChange |= localization.AnyChange;
+
+        return new UpdateState(anyChange, localization.ArabicNameChanged);
+    }
+
+    private static UpdateState UpdateLocalization(Medicine medicine, CatalogRow row)
+    {
+        var anyChange = false;
+        var arabicNameChanged = false;
         if (row.ArabicName is not null && medicine.ArabicName != row.ArabicName)
         {
             medicine.ArabicName = row.ArabicName;

@@ -51,3 +51,16 @@ def test_random_query_does_not_return_false_suggestions():
     assert response.status_code == 200
     assert response.json()["status"] == "no_match"
     assert response.json()["matches"] == []
+
+
+def test_official_arabic_name_resolves_to_catalog_family():
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/search",
+            headers=_headers(),
+            json={"query": "باراسيتامول", "limit": 3},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "exact"
+    assert response.json()["matches"][0]["name"] == "Paracetamol"

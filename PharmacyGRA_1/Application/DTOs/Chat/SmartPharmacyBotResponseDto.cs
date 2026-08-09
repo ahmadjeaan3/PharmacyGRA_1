@@ -31,6 +31,9 @@ public class SmartPharmacySourceDto
     [JsonPropertyName("medicineName")]
     public string MedicineName { get; set; } = string.Empty;
 
+    [JsonPropertyName("arabicName")]
+    public string ArabicName { get; set; } = string.Empty;
+
     [JsonPropertyName("activeIngredient")]
     public string ActiveIngredient { get; set; } = string.Empty;
 

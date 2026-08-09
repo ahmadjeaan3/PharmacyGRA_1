@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace PharmacyProjectGRA.Application.DTOs.Intelligence;
 
 public sealed record AlternativeMedicineRequest(string MedicineName, int TopN = 5);
@@ -35,6 +33,5 @@ public sealed record StockoutPredictionDto(
 
 public sealed record AiServiceHealthDto(
     string Status,
-    [property: JsonPropertyName("medicines_count")]
     int MedicinesCount,
     string Model);

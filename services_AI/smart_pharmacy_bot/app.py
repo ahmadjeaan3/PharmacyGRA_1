@@ -73,6 +73,7 @@ class Settings(BaseSettings):
 
     # Data and local models
     data_path: Path = Path("Data/local_clean.csv")
+    arabic_names_path: Path = Path("Data/arabic_names.json")
     cache_dir: Path = Path(".model_cache")
     embedding_model_name: str = "intfloat/multilingual-e5-small"
     reranker_model_name: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
@@ -167,6 +168,7 @@ class QuestionRequest(BaseModel):
 class SourceItem(BaseModel):
     source_id: int
     medicineName: str
+    arabicName: str
     activeIngredient: str
     strength: str
     form: str
@@ -353,6 +355,20 @@ def file_sha256(path: Path) -> str:
 
 def safe_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def extract_json_payload(value: str) -> str:
+    """Extract a JSON object from a structured-model response safely."""
+    text = (value or "").strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.IGNORECASE | re.DOTALL)
+    if fenced:
+        text = fenced.group(1).strip()
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end >= start:
+        return text[start : end + 1]
+    return text
 
 
 def contains_phrase(normalized_text: str, phrase: str) -> bool:
@@ -608,6 +624,7 @@ def build_state_store(cfg: Settings) -> StateStore:
 
 REQUIRED_COLUMNS = [
     "medicineName",
+    "arabicName",
     "activeIngredient",
     "form",
     "strength",
@@ -651,6 +668,25 @@ class PharmacyIndex:
             encoding="utf-8",
         )
 
+        if "arabicName" not in frame.columns:
+            frame["arabicName"] = ""
+        arabic_names_path = self.cfg.arabic_names_path
+        if arabic_names_path.exists():
+            try:
+                raw_mapping = json.loads(arabic_names_path.read_text(encoding="utf-8"))
+                arabic_mapping = {
+                    normalize_text(name): clean_display(arabic_name)
+                    for name, arabic_name in raw_mapping.items()
+                    if normalize_text(name)
+                }
+                frame["arabicName"] = [
+                    arabic_mapping.get(normalize_text(name), clean_display(current))
+                    for name, current in zip(frame["medicineName"], frame["arabicName"])
+                ]
+                logger.info("Loaded %s Arabic medicine names", len(arabic_mapping))
+            except (json.JSONDecodeError, OSError, AttributeError):
+                logger.exception("Arabic medicine-name mapping could not be loaded")
+
         for column in REQUIRED_COLUMNS:
             if column not in frame.columns:
                 frame[column] = "غير متوفر"
@@ -670,7 +706,9 @@ class PharmacyIndex:
         self.document_texts = frame["combined_text"].tolist()
         self.clean_texts = frame["combined_clean"].tolist()
         self.dataset_hash = stable_hash(
-            f"{file_sha256(data_path)}|{self.cfg.embedding_model_name}|v3-normalization"
+            f"{file_sha256(data_path)}|"
+            f"{file_sha256(arabic_names_path) if arabic_names_path.exists() else 'no-arabic-map'}|"
+            f"{self.cfg.embedding_model_name}|v4-arabic-names"
         )
 
         logger.info("Loading embedding model on %s", self.device)
@@ -701,6 +739,7 @@ class PharmacyIndex:
     def _row_to_document(row: pd.Series) -> str:
         return (
             f"اسم الدواء: {row['medicineName']} | "
+            f"الاسم العربي: {row['arabicName']} | "
             f"المادة الفعالة: {row['activeIngredient']} | "
             f"الشكل الصيدلاني: {row['form']} | "
             f"العيار أو القوة: {row['strength']} | "
@@ -790,11 +829,13 @@ class PharmacyIndex:
         score = 0.0
 
         medicine = normalize_text(row["medicineName"])
+        arabic_medicine = normalize_text(row["arabicName"])
         ingredient = normalize_text(row["activeIngredient"])
         strength = normalize_text(row["strength"])
         dosage_form = normalize_text(row["form"])
 
-        if medicine and medicine != "غير متوفر" and medicine in q:
+        if ((medicine and medicine != "غير متوفر" and medicine in q) or
+                (arabic_medicine and arabic_medicine != "غير متوفر" and arabic_medicine in q)):
             score += 0.55
         if ingredient and ingredient != "غير متوفر" and ingredient in q:
             score += 0.25
@@ -884,6 +925,7 @@ class PharmacyIndex:
             source = {
                 "source_id": source_id,
                 "medicineName": clean_display(row["medicineName"]),
+                "arabicName": clean_display(row["arabicName"]),
                 "activeIngredient": clean_display(row["activeIngredient"]),
                 "strength": clean_display(row["strength"]),
                 "form": clean_display(row["form"]),
@@ -919,7 +961,10 @@ class PharmacyIndex:
             return AlternativeMedicineResult(status="medicine_not_found")
 
         normalized_names = self.df["medicineName"].map(comparable_catalog_value)
-        target_indices = normalized_names[normalized_names == query].index.tolist()
+        normalized_arabic_names = self.df["arabicName"].map(comparable_catalog_value)
+        target_indices = self.df.index[
+            (normalized_names == query) | (normalized_arabic_names == query)
+        ].tolist()
 
         if not target_indices:
             retrieved = self.retrieve(medicine_name)
@@ -1072,7 +1117,7 @@ class GeminiService:
             elif parsed is not None:
                 result = QueryRewrite.model_validate(parsed)
             else:
-                result = QueryRewrite.model_validate_json(response.text)
+                result = QueryRewrite.model_validate_json(extract_json_payload(response.text))
 
             result.search_query = result.search_query.strip() or question
             return result
@@ -1141,7 +1186,7 @@ class GeminiService:
             return parsed
         if parsed is not None:
             return GroundedAnswer.model_validate(parsed)
-        return GroundedAnswer.model_validate_json(response.text)
+        return GroundedAnswer.model_validate_json(extract_json_payload(response.text))
 
     def stream_answer(
         self,
@@ -1230,6 +1275,7 @@ def local_fallback(sources: List[Dict[str, Any]]) -> tuple[str, List[Dict[str, A
     source = sources[0]
     details = [
         f"الاسم التجاري: {source['medicineName']}",
+        f"الاسم العربي: {source['arabicName']}",
         f"المادة الفعالة: {source['activeIngredient']}",
         f"العيار: {source['strength']}",
         f"الشكل الصيدلاني: {source['form']}",
@@ -1609,7 +1655,7 @@ def extract_prescription_locally(
 
     catalog = resources.index.df
     catalog_rows = catalog[
-        ["medicineName", "activeIngredient", "strength"]
+        ["medicineName", "arabicName", "activeIngredient", "strength"]
     ].fillna("").drop_duplicates()
     found: Dict[str, ExtractedPrescriptionMedicine] = {}
 
@@ -1621,7 +1667,11 @@ def extract_prescription_locally(
         best_row = None
         best_length = 0
         for row in catalog_rows.itertuples(index=False):
-            for candidate in (str(row.medicineName), str(row.activeIngredient)):
+            for candidate in (
+                str(row.medicineName),
+                str(row.arabicName),
+                str(row.activeIngredient),
+            ):
                 normalized_candidate = normalize_text(candidate)
                 if len(normalized_candidate) < 4:
                     continue
