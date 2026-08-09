@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using PharmacyProjectGRA.Api.Extensions;
 using PharmacyProjectGRA.Api.Middleware;
 
@@ -7,12 +8,32 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.AddDebug();
 
+var trustForwardedHeaders = builder.Configuration.GetValue(
+    "ReverseProxy:TrustForwardedHeaders",
+    false);
+if (trustForwardedHeaders)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders =
+            ForwardedHeaders.XForwardedFor |
+            ForwardedHeaders.XForwardedProto;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
+
 builder.Services.AddApiServices(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
 
 await app.Services.InitialiseDatabaseAsync();
 app.UseExceptionHandler();
+
+if (trustForwardedHeaders)
+{
+    app.UseForwardedHeaders();
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -25,10 +46,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
-app.UseCors(policy =>
-    policy.AllowAnyOrigin()
-          .AllowAnyMethod()
-          .AllowAnyHeader());
+app.UseCors("FrontendApp");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<ActiveAccountMiddleware>();

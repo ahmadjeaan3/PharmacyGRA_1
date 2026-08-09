@@ -1,7 +1,11 @@
 .git
 .vs
+.dotnet_cli
 **/bin
 **/obj
 **/artifacts
+App_Data
+TestResults
 *.log
+*.user
 appsettings.Development.json

@@ -1,0 +1,145 @@
+name: pharmacygra-production
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${SQLSERVER_SA_PASSWORD:?SQLSERVER_SA_PASSWORD is required}
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$${MSSQL_SA_PASSWORD}" -C -Q "SELECT 1" -b -o /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./PharmacyGRA_1
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Server=sqlserver,1433;Database=PharmacyGRA_DB;User Id=sa;Password=${SQLSERVER_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True;MultipleActiveResultSets=True
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      GooglePlaces__ApiKey: ${GOOGLE_PLACES_API_KEY:-}
+      Cors__AllowedOrigins__0: ${WEB_ORIGIN:?WEB_ORIGIN is required}
+      ReverseProxy__TrustForwardedHeaders: "true"
+      AdminAccount__Enabled: ${ADMIN_ACCOUNT_ENABLED:-false}
+      AdminAccount__FullName: ${ADMIN_FULL_NAME:-System Administrator}
+      AdminAccount__Email: ${ADMIN_EMAIL:-admin@pharmacy.local}
+      AdminAccount__Password: ${ADMIN_PASSWORD:-}
+      AdminAccount__PhoneNumber: ${ADMIN_PHONE_NUMBER:-}
+      SmartPharmacyBot__Enabled: "true"
+      SmartPharmacyBot__BaseUrl: http://smart-pharmacy-bot:8000
+      SmartPharmacyBot__ApiKey: ${SMART_BOT_API_KEY:?SMART_BOT_API_KEY is required}
+      LicenseAiService__Enabled: "true"
+      LicenseAiService__BaseUrl: http://license-ai:8001
+      LicenseAiService__ApiKey: ${LICENSE_AI_API_KEY:?LICENSE_AI_API_KEY is required}
+      DrugSearchService__Enabled: "true"
+      DrugSearchService__BaseUrl: http://drug-search-ai:8002
+      DrugSearchService__ApiKey: ${DRUG_SEARCH_API_KEY:?DRUG_SEARCH_API_KEY is required}
+    ports:
+      - ${API_PORT:-8080}:8080
+    volumes:
+      - api-data:/app/App_Data
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8080/api/health/ready"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    restart: unless-stopped
+
+  drug-search-ai:
+    build:
+      context: ./services_AI/drug_search_api_out
+    environment:
+      ENVIRONMENT: production
+      SERVICE_API_KEY: ${DRUG_SEARCH_API_KEY:?DRUG_SEARCH_API_KEY is required}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5)
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  license-ai:
+    build:
+      context: ./services_AI/license_ai_service
+    environment:
+      ENVIRONMENT: production
+      SERVICE_API_KEY: ${LICENSE_AI_API_KEY:?LICENSE_AI_API_KEY is required}
+    volumes:
+      - paddlex-models:/root/.paddlex
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8001/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
+    restart: unless-stopped
+
+  smart-pharmacy-bot:
+    build:
+      context: ./services_AI/smart_pharmacy_bot
+    environment:
+      ENVIRONMENT: production
+      APP_API_KEY: ${SMART_BOT_API_KEY:?SMART_BOT_API_KEY is required}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      REDIS_URL: redis://smart-pharmacy-redis:6379/0
+      CORS_ORIGINS: ${WEB_ORIGIN:?WEB_ORIGIN is required}
+      ALLOWED_HOSTS: "*"
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "600"
+    volumes:
+      - smart-pharmacy-models:/app/.model_cache
+      - huggingface-models:/app/.hf_cache
+    depends_on:
+      smart-pharmacy-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=10)
+      interval: 30s
+      timeout: 15s
+      retries: 10
+      start_period: 1800s
+    restart: unless-stopped
+
+  smart-pharmacy-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - smart-pharmacy-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  sqlserver-data:
+  api-data:
+  paddlex-models:
+  smart-pharmacy-models:
+  huggingface-models:
+  smart-pharmacy-redis-data:

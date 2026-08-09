@@ -1,7 +1,10 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Infrastructure.Options;
@@ -40,6 +43,56 @@ public static class DatabaseSeeder
         }
 
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
+        await EnsureMedicineCatalogAsync(scope.ServiceProvider, cancellationToken);
+    }
+
+    private static async Task EnsureMedicineCatalogAsync(
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+        if (!configuration.GetValue("MedicineCatalog:ImportOnStartup", true))
+        {
+            return;
+        }
+
+        var configuredPath = configuration["MedicineCatalog:BootstrapFile"]?.Trim();
+        if (string.IsNullOrWhiteSpace(configuredPath))
+        {
+            throw new InvalidOperationException("MedicineCatalog:BootstrapFile is not configured.");
+        }
+
+        var normalizedPath = configuredPath.Replace('/', Path.DirectorySeparatorChar);
+        var catalogPath = Path.IsPathRooted(normalizedPath)
+            ? normalizedPath
+            : Path.Combine(AppContext.BaseDirectory, normalizedPath);
+
+        if (!File.Exists(catalogPath))
+        {
+            throw new FileNotFoundException(
+                "The configured medicine catalog bootstrap file was not found.",
+                catalogPath);
+        }
+
+        var importer = serviceProvider.GetRequiredService<IMedicineCatalogImportService>();
+        await using var stream = File.OpenRead(catalogPath);
+        var result = await importer.ImportAsync(
+            Guid.Empty,
+            Path.GetFileName(catalogPath),
+            stream,
+            dryRun: false,
+            cancellationToken);
+
+        var logger = serviceProvider
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("MedicineCatalogBootstrap");
+        logger.LogInformation(
+            "Medicine catalog bootstrap completed. Already imported: {AlreadyImported}; rows: {RowsRead}; inserted: {Inserted}; updated: {Updated}; Arabic names: {ArabicNames}.",
+            result.AlreadyImported,
+            result.RowsRead,
+            result.InsertedCount,
+            result.UpdatedCount,
+            result.ArabicNamesImportedCount);
     }
 
     private static async Task EnsureDatabaseExistsAsync(
