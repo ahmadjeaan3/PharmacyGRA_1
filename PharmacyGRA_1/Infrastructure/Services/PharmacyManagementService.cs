@@ -291,6 +291,7 @@ public class PharmacyManagementService(
             var normalized = request.SearchTerm.Trim();
             var normalizedName = MedicineNameNormalizer.Normalize(normalized);
             query = query.Where(x =>
+                (x.Medicine.Barcode != null && x.Medicine.Barcode == normalized) ||
                 x.Medicine.Name.Contains(normalized) ||
                 (x.Medicine.ArabicName != null && x.Medicine.ArabicName.Contains(normalized)) ||
                 (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
