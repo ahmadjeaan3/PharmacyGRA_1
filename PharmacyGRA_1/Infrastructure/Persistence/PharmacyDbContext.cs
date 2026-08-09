@@ -468,6 +468,8 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.City).HasMaxLength(100);
             entity.Property(x => x.Area).HasMaxLength(100);
             entity.Property(x => x.Address).HasMaxLength(300);
+            entity.Property(x => x.VerificationStatus).HasMaxLength(40);
+            entity.Property(x => x.ManualReviewNote).HasMaxLength(2000);
             entity.Property(x => x.MinimumOrderAmount).HasColumnType("decimal(18,2)");
             entity.Property(x => x.DeliveryFee).HasColumnType("decimal(18,2)");
             entity.HasIndex(x => x.AppUserId).IsUnique();

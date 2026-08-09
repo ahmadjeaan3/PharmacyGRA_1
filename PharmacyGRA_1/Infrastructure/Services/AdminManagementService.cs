@@ -89,13 +89,6 @@ public class AdminManagementService(
         var reason = request.Reason?.Trim();
         if (request.IsManualDecision)
         {
-            if (activeVerification.Status is not (
-                PharmacyLicenseVerificationStatuses.Failed or
-                PharmacyLicenseVerificationStatuses.NeedsReview))
-            {
-                throw new InvalidOperationException("A manual decision is only allowed when automatic verification fails or requires review.");
-            }
-
             if (string.IsNullOrWhiteSpace(reason) || reason.Length < 10)
             {
                 throw new InvalidOperationException("A manual review note of at least 10 characters is required.");
@@ -147,7 +140,7 @@ public class AdminManagementService(
             .AsNoTracking()
             .Include(x => x.AppUser)
             .Include(x => x.VerificationDocuments)
-            .Where(x => !x.IsApproved)
+            .Where(x => !x.IsApproved && x.VerificationStatus != WarehouseVerificationStatuses.Rejected)
             .OrderByDescending(x => x.VerificationSubmittedAtUtc ?? x.CreatedAtUtc)
             .ThenBy(x => x.CreatedAtUtc)
             .Select(x => new AdminOrganizationDto
@@ -188,6 +181,9 @@ public class AdminManagementService(
                 Area = x.Area,
                 Address = x.Address,
                 IsApproved = x.IsApproved,
+                VerificationStatus = x.VerificationStatus,
+                ManualReviewNote = x.ManualReviewNote,
+                ManuallyReviewedAtUtc = x.ManuallyReviewedAtUtc,
                 IsAccountActive = x.AppUser.IsActive,
                 MinimumOrderAmount = x.MinimumOrderAmount,
                 DeliveryFee = x.DeliveryFee,
@@ -205,15 +201,23 @@ public class AdminManagementService(
             ?? throw new KeyNotFoundException("Warehouse was not found.");
         if (!warehouse.AppUser.IsActive && request.IsApproved)
             throw new InvalidOperationException("A suspended account cannot be approved.");
-        var changed = warehouse.IsApproved != request.IsApproved;
+        var reason = request.Reason?.Trim();
+        if (!request.IsManualDecision)
+            throw new InvalidOperationException("Warehouse approval decisions must be recorded as manual decisions.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length < 10)
+            throw new InvalidOperationException("A manual review note of at least 10 characters is required.");
         warehouse.IsApproved = request.IsApproved;
+        warehouse.VerificationStatus = request.IsApproved
+            ? WarehouseVerificationStatuses.Approved
+            : WarehouseVerificationStatuses.Rejected;
+        warehouse.ManualReviewNote = reason;
+        warehouse.ManuallyReviewedAtUtc = DateTime.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
-        if (changed)
-            await notificationService.CreateAsync(warehouse.AppUserId, "WarehouseApprovalUpdated",
-                "تحديث اعتماد المستودع",
-                request.IsApproved ? $"تم اعتماد مستودع {warehouse.WarehouseName} ويمكنك بدء العمل."
-                    : $"تم إلغاء اعتماد مستودع {warehouse.WarehouseName}.",
-                warehouse.Id, nameof(WarehouseProfile), cancellationToken);
+        await notificationService.CreateAsync(warehouse.AppUserId, "WarehouseApprovalUpdated",
+            "تحديث اعتماد المستودع",
+            request.IsApproved ? $"تم اعتماد مستودع {warehouse.WarehouseName} يدويًا بعد مراجعة الإدارة."
+                : $"تم رفض اعتماد مستودع {warehouse.WarehouseName}. السبب: {reason}",
+            warehouse.Id, nameof(WarehouseProfile), cancellationToken);
         return Map(warehouse);
     }
 
@@ -405,6 +409,8 @@ public class AdminManagementService(
         OwnerFullName = x.AppUser.FullName, OwnerEmail = x.AppUser.Email ?? string.Empty,
         PhoneNumber = x.AppUser.PhoneNumber, LicenseNumber = x.LicenseNumber,
         City = x.City, Area = x.Area, Address = x.Address, IsApproved = x.IsApproved,
+        VerificationStatus = x.VerificationStatus, ManualReviewNote = x.ManualReviewNote,
+        ManuallyReviewedAtUtc = x.ManuallyReviewedAtUtc,
         IsAccountActive = x.AppUser.IsActive, MinimumOrderAmount = x.MinimumOrderAmount,
         DeliveryFee = x.DeliveryFee, MedicineBatchesCount = x.MedicineBatches.Count,
         RepresentativesCount = x.Representatives.Count, CreatedAtUtc = x.CreatedAtUtc

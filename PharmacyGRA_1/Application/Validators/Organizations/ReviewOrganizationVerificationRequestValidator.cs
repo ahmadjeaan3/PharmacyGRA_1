@@ -14,6 +14,9 @@ public class ReviewOrganizationVerificationRequestValidator : AbstractValidator<
             .WithMessage("Verification status must be Approved, NeedsUpdate, or Rejected.");
 
         RuleFor(x => x.VerificationNotes)
+            .NotEmpty()
+            .MinimumLength(10)
+            .WithMessage("A manual review note of at least 10 characters is required.")
             .MaximumLength(2000);
     }
 }

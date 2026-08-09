@@ -10,6 +10,8 @@ public class SendChatMessageRequestValidator : AbstractValidator<SendChatMessage
     {
         RuleFor(x => x.Message)
             .NotEmpty()
+            .MinimumLength(2)
+            .WithMessage("يجب أن تتكون الرسالة من حرفين على الأقل.")
             .MaximumLength(2000);
 
         RuleFor(x => x.Latitude)

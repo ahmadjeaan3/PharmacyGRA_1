@@ -17,7 +17,11 @@ public static class DatabaseSeeder
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var adminAccountOptions = scope.ServiceProvider.GetRequiredService<IOptions<AdminAccountOptions>>().Value;
-        await ReconcileLegacyMigrationHistoryAsync(context, cancellationToken);
+        await EnsureDatabaseExistsAsync(context, cancellationToken);
+        if (await MigrationHistoryExistsAsync(context, cancellationToken))
+        {
+            await ReconcileLegacyMigrationHistoryAsync(context, cancellationToken);
+        }
         var dbOptions = scope.ServiceProvider.GetRequiredService<DbContextOptions<PharmacyDbContext>>();
         await using (var migrationContext = new PharmacyDbContext(dbOptions))
         {
@@ -36,6 +40,60 @@ public static class DatabaseSeeder
         }
 
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
+    }
+
+    private static async Task EnsureDatabaseExistsAsync(
+        PharmacyDbContext context,
+        CancellationToken cancellationToken)
+    {
+        var configuredConnection = context.Database.GetConnectionString()
+            ?? throw new InvalidOperationException("The database connection string is missing.");
+        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(configuredConnection);
+        var databaseName = builder.InitialCatalog;
+        if (string.IsNullOrWhiteSpace(databaseName))
+        {
+            throw new InvalidOperationException("The database name is missing from the connection string.");
+        }
+
+        builder.InitialCatalog = "master";
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            IF DB_ID(@databaseName) IS NULL
+            BEGIN
+                DECLARE @sql nvarchar(max) = N'CREATE DATABASE ' + QUOTENAME(@databaseName);
+                EXEC(@sql);
+            END
+            """;
+        command.Parameters.AddWithValue("@databaseName", databaseName);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<bool> MigrationHistoryExistsAsync(
+        PharmacyDbContext context,
+        CancellationToken cancellationToken)
+    {
+        var connection = context.Database.GetDbConnection();
+        var openedHere = connection.State != System.Data.ConnectionState.Open;
+        if (openedHere)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT CASE WHEN OBJECT_ID(N'[dbo].[__EFMigrationsHistory]', N'U') IS NULL THEN 0 ELSE 1 END";
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1;
+        }
+        finally
+        {
+            if (openedHere)
+            {
+                await connection.CloseAsync();
+            }
+        }
     }
 
     private static async Task ReconcileLegacyMigrationHistoryAsync(

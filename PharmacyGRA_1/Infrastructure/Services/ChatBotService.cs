@@ -201,6 +201,11 @@ public partial class ChatBotService(
         SendChatMessageRequest request,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(BuildMedicineQueryFromChat(message)))
+        {
+            return await BuildMedicineSearchResponseAsync(userId, message, request, cancellationToken);
+        }
+
         var platformResponseTask = BuildMedicineSearchResponseAsync(userId, message, request, cancellationToken);
         var aiResponseTask = smartPharmacyBotClient.AskAsync(message, sessionId.ToString("N"), cancellationToken);
         await Task.WhenAll(platformResponseTask, aiResponseTask);
@@ -368,6 +373,24 @@ public partial class ChatBotService(
         CancellationToken cancellationToken)
     {
         var query = BuildMedicineQueryFromChat(message);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return new InternalBotResponse
+            {
+                DetectedIntent = ChatIntentTypes.MedicineSearch,
+                ReplyMessage = "اكتب اسم الدواء التجاري أو العلمي الذي تريد البحث عنه، ويفضل إضافة العيار والشكل الدوائي.",
+                SuggestedActions =
+                [
+                    new ChatBotActionDto
+                    {
+                        ActionType = "ProvideMedicineName",
+                        Label = "إدخال اسم الدواء",
+                        Notes = "مثال: باراسيتامول 500 ملغ أقراص."
+                    }
+                ]
+            };
+        }
+
         var searchRequest = new UserMedicineSearchRequest
         {
             Query = query,
@@ -739,7 +762,7 @@ public partial class ChatBotService(
             return ChatIntentTypes.LocationHelp;
         }
 
-        if (ContainsAny(normalized, "مرحبا", "اهلا", "اهلاً", "السلام", "hello", "hi"))
+        if (ContainsAny(normalized, "مرحبا", "اهلا", "اهلاً", "السلام", "شلونك", "كيفك", "كيف الحال", "شو اخبارك", "hello", "hi", "how are you"))
         {
             return ChatIntentTypes.Greeting;
         }
@@ -753,7 +776,7 @@ public partial class ChatBotService(
     {
         var cleaned = CollapseWhitespace(normalizedMessage);
         if (string.IsNullOrWhiteSpace(cleaned) ||
-            ContainsAny(cleaned, "مرحبا", "اهلا", "السلام", "بطاقتي", "بطاقه", "ملفي", "الموقع", "موقعي", "صيدلية", "صيدليه", "صيدليات", "انهي", "اغلق"))
+            ContainsAny(cleaned, "مرحبا", "اهلا", "السلام", "شلونك", "كيفك", "كيف الحال", "شو اخبارك", "بطاقتي", "بطاقه", "ملفي", "الموقع", "موقعي", "صيدلية", "صيدليه", "صيدليات", "انهي", "اغلق"))
         {
             return false;
         }
@@ -802,7 +825,7 @@ public partial class ChatBotService(
             .Replace(",", " "))
             .Trim();
 
-        return string.IsNullOrWhiteSpace(query) ? SanitizeMessage(message) : query;
+        return query;
     }
 
     private static int ResolveRadiusInMeters(string message, int? requestedRadius, int fallback)

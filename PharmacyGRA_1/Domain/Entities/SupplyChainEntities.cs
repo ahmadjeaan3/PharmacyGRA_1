@@ -13,6 +13,9 @@ public class WarehouseProfile : BaseEntity
     public string Address { get; set; } = string.Empty;
     public string? Description { get; set; }
     public bool IsApproved { get; set; }
+    public string VerificationStatus { get; set; } = WarehouseVerificationStatuses.PendingReview;
+    public string? ManualReviewNote { get; set; }
+    public DateTime? ManuallyReviewedAtUtc { get; set; }
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public decimal MinimumOrderAmount { get; set; }

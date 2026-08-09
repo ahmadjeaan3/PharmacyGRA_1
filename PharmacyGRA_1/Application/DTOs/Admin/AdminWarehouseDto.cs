@@ -13,6 +13,9 @@ public sealed class AdminWarehouseDto
     public string Area { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public bool IsApproved { get; set; }
+    public string VerificationStatus { get; set; } = string.Empty;
+    public string? ManualReviewNote { get; set; }
+    public DateTime? ManuallyReviewedAtUtc { get; set; }
     public bool IsAccountActive { get; set; }
     public decimal MinimumOrderAmount { get; set; }
     public decimal DeliveryFee { get; set; }
@@ -24,4 +27,6 @@ public sealed class AdminWarehouseDto
 public sealed class UpdateWarehouseApprovalRequest
 {
     public bool IsApproved { get; set; }
+    public bool IsManualDecision { get; set; } = true;
+    public string? Reason { get; set; }
 }
