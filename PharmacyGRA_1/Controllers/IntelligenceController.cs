@@ -21,6 +21,7 @@ public sealed class IntelligenceController(IPharmacyIntelligenceClient client) :
     }
 
     [HttpPost("alternatives")]
+    [Authorize(Roles = "User,Admin,Warehouse")]
     public async Task<IActionResult> Alternatives(
         [FromBody] AlternativeMedicineRequest request,
         CancellationToken cancellationToken)

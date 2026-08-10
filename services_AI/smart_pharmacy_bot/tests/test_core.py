@@ -103,7 +103,14 @@ def test_alternatives_require_same_ingredient_strength_and_form():
 
     assert result.status == "alternatives_found"
     assert [item.medicineName for item in result.alternatives] == ["Brand B"]
+    assert result.searchedArabicMedicine == "براند أ"
+    assert result.strength == "500 mg"
+    assert result.dosageForm == "tablet"
     assert result.alternatives[0].matchScore == 1
+    assert result.alternatives[0].arabicMedicineName == "براند ب"
+    assert result.alternatives[0].activeIngredientMatches is True
+    assert result.alternatives[0].strengthMatches is True
+    assert result.alternatives[0].dosageFormMatches is True
 
     arabic_result = index.find_alternatives("براند أ", 5)
     assert [item.medicineName for item in arabic_result.alternatives] == ["Brand B"]

@@ -9,6 +9,7 @@ using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Common;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Services;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
@@ -280,10 +281,14 @@ public class PharmacyManagementService(
             .AsNoTracking()
             .Include(x => x.Medicine)
             .Where(x => x.PharmacyProfileId == pharmacy.Id);
+        var todayUtc = DateTime.UtcNow.Date;
 
         if (request.AvailableOnly)
         {
-            query = query.Where(x => x.IsAvailable && x.Quantity > 0);
+            query = query.Where(x =>
+                x.IsAvailable &&
+                x.Quantity > 0 &&
+                (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= todayUtc));
         }
 
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
@@ -799,7 +804,7 @@ public class PharmacyManagementService(
             : null;
 
         var availableMedicines = pharmacy.InventoryItems
-            .Where(x => x.IsAvailable && x.Quantity > 0)
+            .Where(x => InventoryAvailabilityRules.IsSellable(x, DateTime.UtcNow))
             .OrderBy(x => x.Medicine.Name)
             .Select(MapUserVisibleInventoryItem)
             .ToList();
@@ -851,10 +856,17 @@ public class PharmacyManagementService(
         var ratingsCount = pharmacy.Ratings.Count;
         var averageRating = ratingsCount == 0 ? 0 : Math.Round(pharmacy.Ratings.Average(x => x.Score), 2);
         var inventoryItems = pharmacy.InventoryItems.ToList();
-        var availableCount = inventoryItems.Count(x => x.IsAvailable && x.Quantity > 0);
+        var nowUtc = DateTime.UtcNow;
+        var availableCount = inventoryItems.Count(x => InventoryAvailabilityRules.IsSellable(x, nowUtc));
         var inStockCount = inventoryItems.Count(x => GetStockStatus(x) == InventoryStockStatuses.InStock);
         var lowStockCount = inventoryItems.Count(x => GetStockStatus(x) == InventoryStockStatuses.LowStock);
         var outOfStockCount = inventoryItems.Count(x => GetStockStatus(x) == InventoryStockStatuses.OutOfStock);
+        var expiredItems = inventoryItems
+            .Where(x => GetStockStatus(x) == InventoryStockStatuses.Expired)
+            .OrderBy(x => x.ExpiryDateUtc)
+            .Take(5)
+            .Select(x => MapInventoryAlert(x, InventoryStockStatuses.Expired))
+            .ToList();
         var expiringSoonItems = inventoryItems
             .Where(x => IsExpiringSoon(x.ExpiryDateUtc))
             .OrderBy(x => x.ExpiryDateUtc)
@@ -907,12 +919,14 @@ public class PharmacyManagementService(
             InStockCount = inStockCount,
             LowStockCount = lowStockCount,
             OutOfStockCount = outOfStockCount,
+            ExpiredCount = inventoryItems.Count(x => GetStockStatus(x) == InventoryStockStatuses.Expired),
             ExpiringSoonCount = expiringSoonItems.Count,
             PendingRequestsCount = pendingRequestsCount,
             ActiveRequestsCount = activeRequestsCount,
             HasWorkingHoursConfigured = pharmacy.WorkingHours.Any(),
             ProfileCompletionPercentage = CalculateProfileCompletionPercentage(pharmacy),
             ExpiringSoonItems = expiringSoonItems,
+            ExpiredItems = expiredItems,
             LowStockItems = lowStockItems
         };
     }
@@ -959,7 +973,7 @@ public class PharmacyManagementService(
             SellingPrice = inventoryItem.UnitPrice,
             IsPriceVisibleToUsers = inventoryItem.IsPriceVisibleToUsers,
             Quantity = inventoryItem.Quantity,
-            IsAvailable = inventoryItem.IsAvailable,
+            IsAvailable = InventoryAvailabilityRules.IsSellable(inventoryItem, DateTime.UtcNow),
             ExpiryDateUtc = inventoryItem.ExpiryDateUtc,
             LowStockThreshold = inventoryItem.LowStockThreshold,
             LastRestockedAtUtc = inventoryItem.LastRestockedAtUtc,
@@ -1038,7 +1052,12 @@ public class PharmacyManagementService(
         var candidates = await context.InventoryItems
             .AsNoTracking()
             .Include(x => x.Medicine)
-            .Where(x => x.PharmacyProfileId == pharmacyId && x.IsAvailable && x.Quantity > 0 && x.MedicineId != requestedMedicine.Id)
+            .Where(x =>
+                x.PharmacyProfileId == pharmacyId &&
+                x.IsAvailable &&
+                x.Quantity > 0 &&
+                (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= DateTime.UtcNow.Date) &&
+                x.MedicineId != requestedMedicine.Id)
             .OrderBy(x => x.Medicine.Name)
             .ToListAsync(cancellationToken);
 
@@ -1063,7 +1082,7 @@ public class PharmacyManagementService(
                 cancellationToken)
             ?? throw new KeyNotFoundException("Suggested alternative medicine was not found in this pharmacy.");
 
-        if (!alternativeItem.IsAvailable || alternativeItem.Quantity <= 0)
+        if (!InventoryAvailabilityRules.IsSellable(alternativeItem, DateTime.UtcNow))
         {
             throw new InvalidOperationException("Suggested alternative medicine is not currently available in this pharmacy.");
         }
@@ -1142,20 +1161,8 @@ public class PharmacyManagementService(
         return normalized.Length == 0 ? null : normalized;
     }
 
-    private static string GetStockStatus(InventoryItem inventoryItem)
-    {
-        if (!inventoryItem.IsAvailable || inventoryItem.Quantity <= 0)
-        {
-            return InventoryStockStatuses.OutOfStock;
-        }
-
-        if (inventoryItem.LowStockThreshold > 0 && inventoryItem.Quantity <= inventoryItem.LowStockThreshold)
-        {
-            return InventoryStockStatuses.LowStock;
-        }
-
-        return InventoryStockStatuses.InStock;
-    }
+    private static string GetStockStatus(InventoryItem inventoryItem) =>
+        InventoryAvailabilityRules.GetStockStatus(inventoryItem, DateTime.UtcNow);
 
     private static bool MatchesStockStatus(InventoryItem inventoryItem, string? stockStatus)
     {

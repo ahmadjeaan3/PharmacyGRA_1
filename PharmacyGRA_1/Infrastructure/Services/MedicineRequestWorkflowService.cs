@@ -4,6 +4,7 @@ using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Services;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
 
@@ -124,7 +125,8 @@ internal static class MedicineRequestWorkflowService
             PharmacyLatitude = request.PharmacyProfile.Latitude,
             PharmacyLongitude = request.PharmacyProfile.Longitude,
             PharmacyGoogleMapsUrl = pharmacyGoogleMapsUrl,
-            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0
+            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null &&
+                                                    InventoryAvailabilityRules.IsSellable(inventoryItem, DateTime.UtcNow)
         };
     }
 
@@ -194,7 +196,8 @@ internal static class MedicineRequestWorkflowService
             RequestedMedicineComposition = request.Medicine.Composition,
             RequestedMedicineDosageForm = request.Medicine.DosageForm,
             RequestedMedicineCapacity = request.Medicine.Capacity,
-            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null && inventoryItem.IsAvailable && inventoryItem.Quantity > 0,
+            IsRequestedMedicineCurrentlyAvailable = inventoryItem is not null &&
+                                                    InventoryAvailabilityRules.IsSellable(inventoryItem, DateTime.UtcNow),
             AlternativeCandidates = alternativeCandidates
         };
     }

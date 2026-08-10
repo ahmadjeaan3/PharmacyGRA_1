@@ -4,18 +4,28 @@ public sealed record AlternativeMedicineRequest(string MedicineName, int TopN = 
 
 public sealed record AlternativeMedicineItemDto(
     string MedicineName,
+    string? ArabicMedicineName,
     string? Composition,
+    string? Strength,
+    string? DosageForm,
+    string? PackageSize,
     string? Form,
     string? Size,
     string? Manufacturer,
     decimal? SellingPrice,
     double MatchScore,
+    bool ActiveIngredientMatches,
+    bool StrengthMatches,
+    bool DosageFormMatches,
     string Reason);
 
 public sealed record AlternativeMedicineResultDto(
     string Status,
     string? SearchedMedicine,
+    string? SearchedArabicMedicine,
     string? Composition,
+    string? Strength,
+    string? DosageForm,
     IReadOnlyList<AlternativeMedicineItemDto> Alternatives);
 
 public sealed record StockoutPredictionRequest(

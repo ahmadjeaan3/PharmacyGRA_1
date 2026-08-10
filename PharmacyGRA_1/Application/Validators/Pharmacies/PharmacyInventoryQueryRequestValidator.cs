@@ -14,7 +14,8 @@ public class PharmacyInventoryQueryRequestValidator : AbstractValidator<Pharmacy
             .Must(status => string.IsNullOrWhiteSpace(status) ||
                 status.Equals(InventoryStockStatuses.InStock, StringComparison.OrdinalIgnoreCase) ||
                 status.Equals(InventoryStockStatuses.LowStock, StringComparison.OrdinalIgnoreCase) ||
-                status.Equals(InventoryStockStatuses.OutOfStock, StringComparison.OrdinalIgnoreCase))
-            .WithMessage("StockStatus must be InStock, LowStock, or OutOfStock.");
+                status.Equals(InventoryStockStatuses.OutOfStock, StringComparison.OrdinalIgnoreCase) ||
+                status.Equals(InventoryStockStatuses.Expired, StringComparison.OrdinalIgnoreCase))
+            .WithMessage("StockStatus must be InStock, LowStock, OutOfStock, or Expired.");
     }
 }

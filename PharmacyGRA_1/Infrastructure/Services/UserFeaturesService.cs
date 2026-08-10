@@ -9,6 +9,7 @@ using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Services;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
@@ -328,11 +329,12 @@ public class UserFeaturesService(
                 })
                 .ToList(),
             AvailableMedicines = pharmacy.InventoryItems
-                .Where(x => x.IsAvailable && x.Quantity > 0)
+                .Where(x => InventoryAvailabilityRules.IsSellable(x, DateTime.UtcNow))
                 .OrderBy(x => x.Medicine.Name)
                 .Select(MapInventoryItem)
                 .ToList(),
-            AvailableMedicinesCount = pharmacy.InventoryItems.Count(x => x.IsAvailable && x.Quantity > 0),
+            AvailableMedicinesCount = pharmacy.InventoryItems.Count(x =>
+                InventoryAvailabilityRules.IsSellable(x, DateTime.UtcNow)),
             TotalInventoryItems = pharmacy.InventoryItems.Count,
             CurrentUserRating = currentUserRating?.Score,
             CurrentUserComment = currentUserRating?.Comment
@@ -405,9 +407,13 @@ public class UserFeaturesService(
                 cancellationToken)
             ?? throw new InvalidOperationException("This medicine is not available in the selected pharmacy inventory.");
 
-        if (!inventoryItem.IsAvailable || inventoryItem.Quantity < request.RequestedQuantity)
+        if (!InventoryAvailabilityRules.IsSellable(inventoryItem, DateTime.UtcNow) ||
+            inventoryItem.Quantity < request.RequestedQuantity)
         {
-            throw new InvalidOperationException("The requested quantity is no longer available in this pharmacy.");
+            throw new InvalidOperationException(
+                InventoryAvailabilityRules.IsExpired(inventoryItem.ExpiryDateUtc, DateTime.UtcNow)
+                    ? "The requested medicine has expired and cannot be ordered."
+                    : "The requested quantity is no longer available in this pharmacy.");
         }
 
         var medicine = inventoryItem.Medicine;

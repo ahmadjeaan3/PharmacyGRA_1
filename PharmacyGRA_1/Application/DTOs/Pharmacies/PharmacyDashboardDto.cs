@@ -37,11 +37,13 @@ public class PharmacyDashboardDto
     public int InStockCount { get; set; }
     public int LowStockCount { get; set; }
     public int OutOfStockCount { get; set; }
+    public int ExpiredCount { get; set; }
     public int ExpiringSoonCount { get; set; }
     public int PendingRequestsCount { get; set; }
     public int ActiveRequestsCount { get; set; }
     public bool HasWorkingHoursConfigured { get; set; }
     public int ProfileCompletionPercentage { get; set; }
     public IReadOnlyList<PharmacyDashboardInventoryAlertDto> ExpiringSoonItems { get; set; } = [];
+    public IReadOnlyList<PharmacyDashboardInventoryAlertDto> ExpiredItems { get; set; } = [];
     public IReadOnlyList<PharmacyDashboardInventoryAlertDto> LowStockItems { get; set; } = [];
 }

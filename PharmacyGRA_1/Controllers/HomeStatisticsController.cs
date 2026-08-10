@@ -70,7 +70,7 @@ public class HomeStatisticsController(PharmacyDbContext context) : ControllerBas
 
     private async Task<HomeStatisticsDto> BuildStatistics(CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var todayUtc = DateTime.UtcNow.Date;
         var uniqueVisitors = await context.HomePageVisitors.LongCountAsync(cancellationToken);
         var totalVisits = await context.HomePageVisitors
             .SumAsync(x => (long?)x.VisitCount, cancellationToken) ?? 0;
@@ -87,7 +87,7 @@ public class HomeStatisticsController(PharmacyDbContext context) : ControllerBas
                 .CountAsync(x => x.IsApproved && x.AppUser.IsActive, cancellationToken),
             AvailableMedicines = await context.InventoryItems
                 .Where(x => x.IsAvailable && x.Quantity > 0 &&
-                            (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc > now) &&
+                            (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= todayUtc) &&
                             x.PharmacyProfile.IsApproved && x.PharmacyProfile.AppUser.IsActive)
                 .Select(x => x.MedicineId)
                 .Distinct()

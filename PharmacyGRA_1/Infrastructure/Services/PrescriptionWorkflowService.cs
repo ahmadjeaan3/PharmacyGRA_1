@@ -6,6 +6,7 @@ using PharmacyProjectGRA.Application.Abstractions.Prescriptions;
 using PharmacyProjectGRA.Application.DTOs.Prescriptions;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
+using PharmacyProjectGRA.Domain.Services;
 using PharmacyProjectGRA.Infrastructure.Persistence;
 
 namespace PharmacyProjectGRA.Infrastructure.Services;
@@ -35,8 +36,12 @@ public class PrescriptionWorkflowService(
             throw new InvalidOperationException(extraction.RejectionReason ?? "الوصفة غير واضحة أو مكتوبة بخط اليد. ارفع وصفة مطبوعة وواضحة.");
 
         var medicines = await context.Medicines.AsNoTracking().ToListAsync(cancellationToken);
+        var todayUtc = DateTime.UtcNow.Date;
         var stockedMedicineIds = await context.InventoryItems.AsNoTracking()
-            .Where(x => x.IsAvailable && x.Quantity > 0)
+            .Where(x =>
+                x.IsAvailable &&
+                x.Quantity > 0 &&
+                (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= todayUtc))
             .Select(x => x.MedicineId)
             .Distinct()
             .ToHashSetAsync(cancellationToken);
@@ -123,7 +128,10 @@ public class PrescriptionWorkflowService(
                 ?? throw new KeyNotFoundException("Pharmacy was not found.");
             var inventory = await context.InventoryItems
                 .Include(x => x.Medicine)
-                .Where(x => x.PharmacyProfileId == pharmacy.Id && x.IsAvailable)
+                .Where(x =>
+                    x.PharmacyProfileId == pharmacy.Id &&
+                    x.IsAvailable &&
+                    (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= DateTime.UtcNow.Date))
                 .ToListAsync(cancellationToken);
 
             var reservedItems = 0;
@@ -281,6 +289,7 @@ public class PrescriptionWorkflowService(
             var available = order.Items.Count(item => p.InventoryItems.Any(inventory =>
                 inventory.IsAvailable &&
                 inventory.Quantity > 0 &&
+                !InventoryAvailabilityRules.IsExpired(inventory.ExpiryDateUtc, DateTime.UtcNow) &&
                 MedicineMatchesItem(item, inventory.Medicine)));
             var total = order.Items.Count;
             return new PrescriptionPharmacyMatchDto

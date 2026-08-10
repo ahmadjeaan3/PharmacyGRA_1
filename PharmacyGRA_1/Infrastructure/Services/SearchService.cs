@@ -111,6 +111,7 @@ public class SearchService(
         var (latitude, longitude) = await ResolveLocationAsync(user, request.Latitude, request.Longitude, cancellationToken);
         var normalizedQuery = request.Query.Trim();
         var normalizedNameQuery = MedicineNameNormalizer.Normalize(normalizedQuery);
+        var todayUtc = DateTime.UtcNow.Date;
         var aiResolution = await ResolveAiSearchTermsAsync(normalizedQuery, cancellationToken);
         var aiCanonicalName = aiResolution.CanonicalName;
         var aiExactNames = aiResolution.ExactNames;
@@ -123,6 +124,7 @@ public class SearchService(
             .Where(x =>
                 x.IsAvailable &&
                 x.Quantity > 0 &&
+                (!x.ExpiryDateUtc.HasValue || x.ExpiryDateUtc.Value >= todayUtc) &&
                 x.PharmacyProfile.Latitude.HasValue &&
                 x.PharmacyProfile.Longitude.HasValue &&
                 x.PharmacyProfile.IsApproved &&
@@ -371,8 +373,14 @@ public class SearchService(
             .Where(x => x.DistanceMeters <= normalizedRadius)
             .ToList();
 
-        var source = withinRadius.Count > 0 ? withinRadius : mapped;
-        return rankingService.RankPharmacies(source, sortBy, normalizedTake, normalizedRadius);
+        // Location-context results must honor the requested radius. Returning
+        // distant registered pharmacies here prevents the external fallback
+        // from running and can produce a route hundreds of kilometres away.
+        return rankingService.RankPharmacies(
+            withinRadius,
+            sortBy,
+            normalizedTake,
+            normalizedRadius);
     }
 
     private async Task<IReadOnlyList<UserNearbyPharmacyMapItemDto>> GetExternalNearbyInternalAsync(

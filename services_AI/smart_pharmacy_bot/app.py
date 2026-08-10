@@ -239,19 +239,29 @@ class AlternativeMedicineRequest(BaseModel):
 
 class AlternativeMedicineItem(BaseModel):
     medicineName: str
+    arabicMedicineName: Optional[str] = None
     composition: Optional[str] = None
+    strength: Optional[str] = None
+    dosageForm: Optional[str] = None
+    packageSize: Optional[str] = None
     form: Optional[str] = None
     size: Optional[str] = None
     manufacturer: Optional[str] = None
     sellingPrice: Optional[float] = None
     matchScore: float = Field(ge=0.0, le=1.0)
+    activeIngredientMatches: bool = True
+    strengthMatches: bool = True
+    dosageFormMatches: bool = True
     reason: str
 
 
 class AlternativeMedicineResult(BaseModel):
     status: str
     searchedMedicine: Optional[str] = None
+    searchedArabicMedicine: Optional[str] = None
     composition: Optional[str] = None
+    strength: Optional[str] = None
+    dosageForm: Optional[str] = None
     alternatives: List[AlternativeMedicineItem] = Field(default_factory=list)
 
 
@@ -981,6 +991,7 @@ class PharmacyIndex:
 
         target = self.df.iloc[int(target_indices[0])]
         target_name = clean_display(target["medicineName"])
+        target_arabic_name = clean_display(target["arabicName"])
         ingredient = comparable_catalog_value(target["activeIngredient"])
         strength = comparable_catalog_value(target["strength"])
         dosage_form = comparable_catalog_value(target["form"])
@@ -989,7 +1000,10 @@ class PharmacyIndex:
             return AlternativeMedicineResult(
                 status="insufficient_data",
                 searchedMedicine=target_name,
+                searchedArabicMedicine=target_arabic_name,
                 composition=clean_display(target["activeIngredient"]),
+                strength=clean_display(target["strength"]),
+                dosageForm=clean_display(target["form"]),
             )
 
         alternatives: List[AlternativeMedicineItem] = []
@@ -1012,12 +1026,19 @@ class PharmacyIndex:
             alternatives.append(
                 AlternativeMedicineItem(
                     medicineName=candidate_name,
+                    arabicMedicineName=clean_display(candidate["arabicName"]),
                     composition=clean_display(candidate["activeIngredient"]),
+                    strength=clean_display(candidate["strength"]),
+                    dosageForm=clean_display(candidate["form"]),
+                    packageSize=clean_display(candidate["package"]),
                     form=clean_display(candidate["form"]),
                     size=clean_display(candidate["strength"]),
                     manufacturer=clean_display(candidate["manufacturer"]),
                     sellingPrice=None,
                     matchScore=1.0,
+                    activeIngredientMatches=True,
+                    strengthMatches=True,
+                    dosageFormMatches=True,
                     reason=(
                         "نفس المادة الفعالة والعيار والشكل الصيدلاني في كتالوج المنصة؛ "
                         "يجب تأكيد الاستبدال مع الصيدلي أو الطبيب."
@@ -1030,7 +1051,10 @@ class PharmacyIndex:
         return AlternativeMedicineResult(
             status="alternatives_found" if alternatives else "no_alternatives",
             searchedMedicine=target_name,
+            searchedArabicMedicine=target_arabic_name,
             composition=clean_display(target["activeIngredient"]),
+            strength=clean_display(target["strength"]),
+            dosageForm=clean_display(target["form"]),
             alternatives=alternatives,
         )
 
