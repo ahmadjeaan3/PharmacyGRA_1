@@ -8,3 +8,8 @@ public class NotificationSummaryDto
     public DateTime? LatestCreatedAtUtc { get; set; }
     public IReadOnlyList<NotificationTypeCountDto> UnreadByType { get; set; } = [];
 }
+
+public class UnreadNotificationCountDto
+{
+    public int UnreadCount { get; set; }
+}
