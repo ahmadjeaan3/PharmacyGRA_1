@@ -22,9 +22,12 @@ public class NotificationsController(INotificationService notificationService) :
         await ExecuteAsync(async () => Ok(await notificationService.GetMySummaryAsync(GetCurrentUserId(), cancellationToken)));
 
     [HttpGet("me/unread-count")]
-    [ProducesResponseType(typeof(NotificationSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(UnreadNotificationCountDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUnreadCount(CancellationToken cancellationToken = default) =>
-        await ExecuteAsync(async () => Ok(await notificationService.GetMySummaryAsync(GetCurrentUserId(), cancellationToken)));
+        await ExecuteAsync(async () => Ok(new UnreadNotificationCountDto
+        {
+            UnreadCount = await notificationService.GetUnreadCountAsync(GetCurrentUserId(), cancellationToken)
+        }));
 
     [HttpPost("{notificationId:guid}/read")]
     [ProducesResponseType(typeof(NotificationDto), StatusCodes.Status200OK)]

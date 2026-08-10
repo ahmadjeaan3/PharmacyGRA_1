@@ -25,7 +25,8 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
             Message = message,
             RelatedEntityId = relatedEntityId,
             RelatedEntityType = relatedEntityType,
-            IsRead = false
+            IsRead = false,
+            CreatedAtUtc = DateTime.UtcNow
         };
 
         await context.Notifications.AddAsync(notification, cancellationToken);
@@ -85,7 +86,7 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
             TotalCount = totalCount,
             UnreadCount = unreadCount,
             ReadCount = totalCount - unreadCount,
-            LatestCreatedAtUtc = latestCreatedAtUtc,
+            LatestCreatedAtUtc = AsUtc(latestCreatedAtUtc),
             UnreadByType = unreadByType
         };
     }
@@ -129,7 +130,15 @@ public class NotificationService(PharmacyDbContext context) : INotificationServi
             RelatedEntityId = notification.RelatedEntityId,
             RelatedEntityType = notification.RelatedEntityType,
             IsRead = notification.IsRead,
-            CreatedAtUtc = notification.CreatedAtUtc,
-            ReadAtUtc = notification.ReadAtUtc
+            CreatedAtUtc = AsUtc(notification.CreatedAtUtc),
+            ReadAtUtc = AsUtc(notification.ReadAtUtc)
         };
+
+    private static DateTime AsUtc(DateTime value) =>
+        value.Kind == DateTimeKind.Utc
+            ? value
+            : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private static DateTime? AsUtc(DateTime? value) =>
+        value.HasValue ? AsUtc(value.Value) : null;
 }

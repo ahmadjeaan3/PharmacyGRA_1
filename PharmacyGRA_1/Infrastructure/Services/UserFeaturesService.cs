@@ -62,9 +62,9 @@ public class UserFeaturesService(
         }
         profile.DateOfBirth = request.DateOfBirth;
         profile.BloodType = NormalizeOptionalText(request.BloodType)?.ToUpperInvariant();
-        profile.AllergiesSerialized = SerializeMedicalItems(request.Allergies);
-        profile.ChronicConditionsSerialized = SerializeMedicalItems(request.ChronicConditions);
-        profile.CurrentMedicationsSerialized = SerializeMedicalItems(request.CurrentMedications);
+        profile.AllergiesSerialized = SerializeMedicalItems(request.Allergies ?? []);
+        profile.ChronicConditionsSerialized = SerializeMedicalItems(request.ChronicConditions ?? []);
+        profile.CurrentMedicationsSerialized = SerializeMedicalItems(request.CurrentMedications ?? []);
         profile.EmergencyContactName = NormalizeOptionalText(request.EmergencyContactName);
         profile.EmergencyContactPhoneNumber = NormalizeOptionalText(request.EmergencyContactPhoneNumber);
         profile.EmergencyNotes = NormalizeOptionalText(request.EmergencyNotes);
