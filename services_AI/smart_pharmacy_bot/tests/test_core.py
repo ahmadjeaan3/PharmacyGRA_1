@@ -1,14 +1,31 @@
 import pandas as pd
 
 from app import (
+    GroundedAnswer,
     PharmacyIndex,
     StockoutPredictionRequest,
     calculate_stockout_prediction,
     classify_safety,
     extract_json_payload,
+    finalize_grounded_answer,
     normalize_text,
     settings,
 )
+
+
+def test_general_medical_answer_is_allowed_without_retrieved_sources():
+    draft = GroundedAnswer(
+        answer="الصداع عرض شائع وله أسباب متعددة. راقب علامات الخطر وراجع الطبيب عند الحاجة.",
+        used_source_ids=[],
+        confidence="medium",
+        requires_pharmacist=False,
+    )
+
+    answer, sources, requires_pharmacist = finalize_grounded_answer(draft, [], "[]")
+
+    assert answer == draft.answer
+    assert sources == []
+    assert requires_pharmacist is False
 
 
 def test_arabic_normalization():
