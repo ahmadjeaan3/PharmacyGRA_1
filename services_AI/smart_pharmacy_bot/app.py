@@ -17,6 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Literal, Optional, Protocol
 
+# The service uses PyTorch models only. Prevent Transformers from importing an
+# unrelated local TensorFlow/Keras installation, which can make startup fail.
+os.environ.setdefault("USE_TF", "0")
+
 import numpy as np
 import pandas as pd
 import torch
@@ -74,6 +78,7 @@ class Settings(BaseSettings):
     # Data and local models
     data_path: Path = Path("Data/local_clean.csv")
     arabic_names_path: Path = Path("Data/arabic_names.json")
+    clinical_knowledge_path: Path = Path("Data/clinical_knowledge.jsonl")
     cache_dir: Path = Path(".model_cache")
     embedding_model_name: str = "intfloat/multilingual-e5-small"
     reranker_model_name: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
@@ -177,6 +182,12 @@ class SourceItem(BaseModel):
     source: str
     score: float
     rerank_score: float
+    documentType: str = "product"
+    title: str = ""
+    section: str = ""
+    content: str = ""
+    sourceUrl: str = ""
+    updatedAt: str = ""
 
 
 class BotResponse(BaseModel):
@@ -643,6 +654,15 @@ REQUIRED_COLUMNS = [
     "source",
 ]
 
+KNOWLEDGE_COLUMNS = [
+    "documentType",
+    "title",
+    "section",
+    "content",
+    "sourceUrl",
+    "updatedAt",
+]
+
 
 @dataclass
 class RetrievalBundle:
@@ -701,11 +721,44 @@ class PharmacyIndex:
             if column not in frame.columns:
                 frame[column] = "غير متوفر"
 
-        frame = frame[REQUIRED_COLUMNS].copy()
-        for column in REQUIRED_COLUMNS:
+        frame["documentType"] = "product"
+        for column in KNOWLEDGE_COLUMNS[1:]:
+            frame[column] = ""
+
+        knowledge_path = self.cfg.clinical_knowledge_path
+        if knowledge_path.exists():
+            records: List[Dict[str, Any]] = []
+            for line_number, line in enumerate(
+                knowledge_path.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                if not line.strip():
+                    continue
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    logger.warning("Skipping invalid knowledge JSONL line %s", line_number)
+            if records:
+                knowledge = pd.DataFrame(records)
+                for column in REQUIRED_COLUMNS:
+                    if column not in knowledge.columns:
+                        knowledge[column] = "غير متوفر"
+                for column in KNOWLEDGE_COLUMNS:
+                    if column not in knowledge.columns:
+                        knowledge[column] = ""
+                knowledge["documentType"] = "clinical"
+                frame = pd.concat(
+                    [frame, knowledge[REQUIRED_COLUMNS + KNOWLEDGE_COLUMNS]],
+                    ignore_index=True,
+                )
+                logger.info("Loaded %s clinical knowledge records", len(knowledge))
+
+        frame = frame[REQUIRED_COLUMNS + KNOWLEDGE_COLUMNS].copy()
+        for column in REQUIRED_COLUMNS + KNOWLEDGE_COLUMNS:
             frame[column] = frame[column].map(clean_display)
 
-        frame = frame.drop_duplicates(subset=REQUIRED_COLUMNS).reset_index(drop=True)
+        frame = frame.drop_duplicates(
+            subset=["documentType", "title", "section", "content"] + REQUIRED_COLUMNS
+        ).reset_index(drop=True)
         if frame.empty:
             raise RuntimeError("Pharmacy CSV is empty after cleaning")
 
@@ -718,7 +771,8 @@ class PharmacyIndex:
         self.dataset_hash = stable_hash(
             f"{file_sha256(data_path)}|"
             f"{file_sha256(arabic_names_path) if arabic_names_path.exists() else 'no-arabic-map'}|"
-            f"{self.cfg.embedding_model_name}|v4-arabic-names"
+            f"{file_sha256(knowledge_path) if knowledge_path.exists() else 'no-clinical-knowledge'}|"
+            f"{self.cfg.embedding_model_name}|v5-clinical-knowledge"
         )
 
         logger.info("Loading embedding model on %s", self.device)
@@ -747,6 +801,13 @@ class PharmacyIndex:
 
     @staticmethod
     def _row_to_document(row: pd.Series) -> str:
+        if row.get("documentType") == "clinical":
+            return (
+                f"العنوان: {row['title']} | المادة الفعالة: {row['activeIngredient']} | "
+                f"القسم: {row['section']} | المحتوى: {row['content']} | "
+                f"المصدر الرسمي: {row['source']} | الرابط: {row['sourceUrl']} | "
+                f"تاريخ التحديث: {row['updatedAt']}"
+            )
         return (
             f"اسم الدواء: {row['medicineName']} | "
             f"الاسم العربي: {row['arabicName']} | "
@@ -944,6 +1005,12 @@ class PharmacyIndex:
                 "source": clean_display(row["source"]),
                 "score": round(float(item["final_score"]), 4),
                 "rerank_score": round(float(item["rerank_score"]), 4),
+                "documentType": clean_display(row["documentType"]),
+                "title": clean_display(row["title"]),
+                "section": clean_display(row["section"]),
+                "content": clean_display(row["content"]),
+                "sourceUrl": clean_display(row["sourceUrl"]),
+                "updatedAt": clean_display(row["updatedAt"]),
             }
             sources.append(source)
             context_records.append(source)
@@ -970,9 +1037,14 @@ class PharmacyIndex:
         if not query:
             return AlternativeMedicineResult(status="medicine_not_found")
 
-        normalized_names = self.df["medicineName"].map(comparable_catalog_value)
-        normalized_arabic_names = self.df["arabicName"].map(comparable_catalog_value)
-        target_indices = self.df.index[
+        catalog = (
+            self.df[self.df["documentType"] == "product"]
+            if "documentType" in self.df.columns
+            else self.df
+        )
+        normalized_names = catalog["medicineName"].map(comparable_catalog_value)
+        normalized_arabic_names = catalog["arabicName"].map(comparable_catalog_value)
+        target_indices = catalog.index[
             (normalized_names == query) | (normalized_arabic_names == query)
         ].tolist()
 
@@ -989,7 +1061,7 @@ class PharmacyIndex:
         if not target_indices:
             return AlternativeMedicineResult(status="medicine_not_found")
 
-        target = self.df.iloc[int(target_indices[0])]
+        target = catalog.loc[target_indices[0]]
         target_name = clean_display(target["medicineName"])
         target_arabic_name = clean_display(target["arabicName"])
         ingredient = comparable_catalog_value(target["activeIngredient"])
@@ -1008,7 +1080,7 @@ class PharmacyIndex:
 
         alternatives: List[AlternativeMedicineItem] = []
         seen_names: set[str] = set()
-        for _, candidate in self.df.iterrows():
+        for _, candidate in catalog.iterrows():
             candidate_name = clean_display(candidate["medicineName"])
             candidate_name_key = comparable_catalog_value(candidate_name)
             if not candidate_name_key or candidate_name_key == comparable_catalog_value(target_name):
@@ -1297,6 +1369,15 @@ def local_fallback(sources: List[Dict[str, Any]]) -> tuple[str, List[Dict[str, A
         )
 
     source = sources[0]
+    if source.get("documentType") == "clinical":
+        answer = (
+            f"{source.get('title') or source.get('activeIngredient')} — "
+            f"{source.get('section')}: {source.get('content')} [1]\n\n"
+            "هذه معلومات عامة من مصدر رسمي وليست تشخيصًا أو وصفة شخصية. "
+            "أكد الجرعة والملاءمة مع الطبيب أو الصيدلي."
+        )
+        return answer, [source]
+
     details = [
         f"الاسم التجاري: {source['medicineName']}",
         f"الاسم العربي: {source['arabicName']}",

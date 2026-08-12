@@ -32,6 +32,31 @@ medicineName,arabicName,activeIngredient,form,strength,manufacturer,package,sour
 
 أي عمود ناقص سيملأ بـ `غير متوفر`، لكن جودة الإجابة تعتمد على جودة البيانات نفسها.
 
+## بناء قاعدة المعرفة الرسمية
+
+قاعدة المنتجات السورية تبقى في `Data/local_clean.csv`. أما الاستطبابات والتحذيرات
+والآثار والتداخلات فتُبنى في ملف مستقل مع المصدر والرابط وتاريخ الجلب:
+
+```powershell
+python scripts/build_clinical_knowledge.py --max-ingredients 25
+```
+
+بعد التحقق من العينة شغّل الاستيراد لكل المواد النظيفة:
+
+```powershell
+python scripts/build_clinical_knowledge.py
+```
+
+يدعم المستورد حاليًا:
+
+- openFDA Drug Labels: أقسام النشرة الرسمية المطابقة للمادة الفعالة.
+- RxNorm API: توحيد المادة إلى RxCUI، ولا يقبل المطابقات الضعيفة.
+- MedlinePlus: استيراد XML رسمي اختياري عبر `--medlineplus-xml FILE`.
+
+تُحفظ الاستجابات الخام في `Data/source_cache` لإعادة التشغيل والتدقيق، ولا تُرفع
+إلى Git. لا يدمج المشروع DDInter أو DrugBank دون ترخيص صريح. ICD-11 يحتاج بيانات
+OAuth من WHO، وEMA يُستورد من ملف رسمي محدد بدل scraping.
+
 يمكن تبديل النموذجين من `.env` إلى نسخ أكبر عند توفر ذاكرة ومعالج أقوى، دون تعديل الكود.
 
 ## تشغيل محلي
