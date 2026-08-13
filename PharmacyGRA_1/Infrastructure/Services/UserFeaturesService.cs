@@ -256,6 +256,152 @@ public class UserFeaturesService(
         return await searchService.SearchMedicinesAsync(userId, request, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PopularMedicineDto>> GetPopularMedicinesAsync(
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedTake = take < 1 ? 5 : Math.Min(take, 20);
+
+        // نأخذ أكثر عبارات البحث عن الأدوية تكراراً على مستوى المنصة.
+        // نأخذ عدداً أكبر أولاً لأن أكثر من عبارة قد تشير إلى نفس الدواء
+        // (الاسم العربي / الإنكليزي / العلمي).
+        var popularQueries = await context.SearchHistories
+            .AsNoTracking()
+            .Where(x =>
+                x.SearchType == SearchHistoryTypes.MedicineSearch &&
+                x.Query != null &&
+                x.Query.Trim() != string.Empty)
+            .GroupBy(x => x.Query!.Trim())
+            .Select(group => new
+            {
+                Query = group.Key,
+                SearchCount = group.Count(),
+                LastSearchedAtUtc = group.Max(x => x.SearchedAtUtc)
+            })
+            .OrderByDescending(x => x.SearchCount)
+            .ThenByDescending(x => x.LastSearchedAtUtc)
+            .Take(Math.Max(normalizedTake * 10, 50))
+            .ToListAsync(cancellationToken);
+
+        if (popularQueries.Count == 0)
+        {
+            return [];
+        }
+
+        // نحمّل دليل الأدوية ثم نطابق عبارة البحث مع الأسماء الموجودة فعلياً.
+        var medicines = await context.Medicines
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        var aggregated = new Dictionary<Guid, (Medicine Medicine, int SearchCount)>();
+
+        foreach (var search in popularQueries)
+        {
+            var normalizedQuery = NormalizeMedicineSearchText(search.Query);
+
+            if (normalizedQuery.Length == 0)
+            {
+                continue;
+            }
+
+            var medicine = medicines.FirstOrDefault(x =>
+                GetMedicineSearchValues(x).Any(value => value == normalizedQuery));
+
+            medicine ??= medicines.FirstOrDefault(x =>
+                GetMedicineSearchValues(x).Any(value =>
+                    value.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
+                    normalizedQuery.Contains(value, StringComparison.OrdinalIgnoreCase)));
+
+            if (medicine is null)
+            {
+                continue;
+            }
+
+            if (aggregated.TryGetValue(medicine.Id, out var current))
+            {
+                aggregated[medicine.Id] = (
+                    medicine,
+                    current.SearchCount + search.SearchCount);
+            }
+            else
+            {
+                aggregated[medicine.Id] = (
+                    medicine,
+                    search.SearchCount);
+            }
+        }
+
+        var selected = aggregated.Values
+            .OrderByDescending(x => x.SearchCount)
+            .ThenBy(x => x.Medicine.Name)
+            .Take(normalizedTake)
+            .ToList();
+
+        if (selected.Count == 0)
+        {
+            return [];
+        }
+
+        var medicineIds = selected
+            .Select(x => x.Medicine.Id)
+            .ToList();
+
+        // نستخدم نفس قواعد التوفر الموجودة أصلاً في المشروع.
+        var inventoryItems = await context.InventoryItems
+            .AsNoTracking()
+            .Include(x => x.PharmacyProfile)
+                .ThenInclude(x => x.AppUser)
+            .Where(x => medicineIds.Contains(x.MedicineId))
+            .ToListAsync(cancellationToken);
+
+        var nowUtc = DateTime.UtcNow;
+
+        return selected
+            .Select(item =>
+            {
+                var availableItems = inventoryItems
+                    .Where(x =>
+                        x.MedicineId == item.Medicine.Id &&
+                        x.PharmacyProfile.IsApproved &&
+                        x.PharmacyProfile.AppUser.IsActive &&
+                        InventoryAvailabilityRules.IsSellable(x, nowUtc))
+                    .ToList();
+
+                var visiblePrices = availableItems
+                    .Where(x => x.IsPriceVisibleToUsers)
+                    .Select(x => (decimal?)x.UnitPrice)
+                    .ToList();
+
+                var medicine = item.Medicine;
+
+                return new PopularMedicineDto
+                {
+                    MedicineId = medicine.Id,
+                    MedicineName = medicine.Name,
+                    ArabicMedicineName = medicine.ArabicName,
+                    MedicineDisplayName =
+                        !string.IsNullOrWhiteSpace(medicine.ArabicName)
+                            ? medicine.ArabicName
+                            : medicine.Name,
+                    ScientificName = medicine.ScientificName,
+                    ArabicScientificName = medicine.ArabicScientificName,
+                    Manufacturer = medicine.Manufacturer,
+                    DosageForm = medicine.DosageForm,
+                    Capacity = medicine.Capacity,
+                    RequiresPrescription = medicine.RequiresPrescription,
+                    SearchCount = item.SearchCount,
+                    LowestPrice = visiblePrices.Count > 0
+                        ? visiblePrices.Min()
+                        : null,
+                    AvailablePharmaciesCount = availableItems
+                        .Select(x => x.PharmacyProfileId)
+                        .Distinct()
+                        .Count()
+                };
+            })
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<UserPharmacySummaryDto>> GetNearestPharmaciesAsync(
         Guid userId,
         UserNearbyPharmaciesRequest request,
@@ -611,6 +757,45 @@ public class UserFeaturesService(
         await context.SearchHistories
             .Where(x => x.UserId == userId)
             .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    private static IEnumerable<string> GetMedicineSearchValues(Medicine medicine)
+    {
+        var values = new[]
+        {
+            medicine.Name,
+            medicine.ArabicName,
+            medicine.ScientificName,
+            medicine.ArabicScientificName
+        };
+
+        foreach (var value in values)
+        {
+            var normalized = NormalizeMedicineSearchText(value);
+
+            if (normalized.Length > 0)
+            {
+                yield return normalized;
+            }
+        }
+    }
+
+    private static string NormalizeMedicineSearchText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        return string.Join(
+                ' ',
+                value.Trim()
+                    .ToLowerInvariant()
+                    .Split(
+                        ' ',
+                        StringSplitOptions.RemoveEmptyEntries |
+                        StringSplitOptions.TrimEntries))
+            .Trim();
     }
 
     private async Task<AppUser> GetTrackedUserAsync(Guid userId, CancellationToken cancellationToken)
@@ -994,7 +1179,6 @@ public class UserFeaturesService(
         return null;
     }
 }
-
 
 
 

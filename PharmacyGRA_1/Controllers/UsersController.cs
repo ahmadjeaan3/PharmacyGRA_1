@@ -100,6 +100,20 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
             return Ok(results);
         });
 
+    [HttpGet("me/popular-medicines")]
+    [ProducesResponseType(typeof(IReadOnlyList<PopularMedicineDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPopularMedicines(
+        [FromQuery] int take = 5,
+        CancellationToken cancellationToken = default) =>
+        await ExecuteAsync(async () =>
+        {
+            var results = await userFeaturesService.GetPopularMedicinesAsync(
+                take,
+                cancellationToken);
+
+            return Ok(results);
+        });
+
     [HttpGet("me/nearest-pharmacies")]
     [ProducesResponseType(typeof(IReadOnlyList<UserPharmacySummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNearestPharmacies([FromQuery] UserNearbyPharmaciesRequest request, CancellationToken cancellationToken) =>

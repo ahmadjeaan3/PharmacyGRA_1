@@ -52,24 +52,6 @@ public class SmartPharmacySourceDto
     [JsonPropertyName("source")]
     public string Source { get; set; } = string.Empty;
 
-    [JsonPropertyName("documentType")]
-    public string DocumentType { get; set; } = "product";
-
-    [JsonPropertyName("title")]
-    public string Title { get; set; } = string.Empty;
-
-    [JsonPropertyName("section")]
-    public string Section { get; set; } = string.Empty;
-
-    [JsonPropertyName("content")]
-    public string Content { get; set; } = string.Empty;
-
-    [JsonPropertyName("sourceUrl")]
-    public string SourceUrl { get; set; } = string.Empty;
-
-    [JsonPropertyName("updatedAt")]
-    public string UpdatedAt { get; set; } = string.Empty;
-
     [JsonPropertyName("score")]
     public double Score { get; set; }
 
