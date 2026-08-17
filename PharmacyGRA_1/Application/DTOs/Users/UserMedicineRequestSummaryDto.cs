@@ -13,6 +13,7 @@ public class UserMedicineRequestSummaryDto
     public string? ArabicMedicineName { get; set; }
     public string MedicineDisplayName { get; set; } = string.Empty;
     public int RequestedQuantity { get; set; }
+    public string? ImageUrl { get; set; }
     public string Status { get; set; } = string.Empty;
     public string StatusDisplayText { get; set; } = string.Empty;
     public string? Note { get; set; }

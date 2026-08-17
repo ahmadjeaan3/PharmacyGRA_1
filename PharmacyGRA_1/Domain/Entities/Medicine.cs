@@ -8,6 +8,7 @@ public class Medicine : BaseEntity
     public string? Barcode { get; set; }
     public string? ArabicName { get; set; }
     public string? ArabicNameNormalized { get; set; }
+    public string? ImageUrl { get; set; }
     public string? ScientificName { get; set; }
     public string? ArabicScientificName { get; set; }
     public string? ArabicScientificNameNormalized { get; set; }

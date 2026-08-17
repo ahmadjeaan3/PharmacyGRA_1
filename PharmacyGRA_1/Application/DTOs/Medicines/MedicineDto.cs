@@ -11,6 +11,7 @@ public class MedicineDto
     public string? ArabicScientificName { get; set; }
     public decimal PurchasePrice { get; set; }
     public decimal SellingPrice { get; set; }
+    public string? ImageUrl { get; set; }
     public int QuantityInStock { get; set; }
     public string? Manufacturer { get; set; }
     public string? DosageForm { get; set; }
