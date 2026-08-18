@@ -388,6 +388,7 @@ public class UserFeaturesService(
                     Manufacturer = medicine.Manufacturer,
                     DosageForm = medicine.DosageForm,
                     Capacity = medicine.Capacity,
+                    ImageUrl = medicine.ImageUrl,
                     RequiresPrescription = medicine.RequiresPrescription,
                     SearchCount = item.SearchCount,
                     LowestPrice = visiblePrices.Count > 0
@@ -1055,6 +1056,7 @@ public class UserFeaturesService(
             MedicineName = inventoryItem.Medicine.Name,
             ArabicMedicineName = inventoryItem.Medicine.ArabicName,
             MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
+            ImageUrl = inventoryItem.Medicine.ImageUrl,
             ScientificName = inventoryItem.Medicine.ScientificName,
             ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
@@ -1179,8 +1181,6 @@ public class UserFeaturesService(
         return null;
     }
 }
-
-
 
 
 

@@ -3,16 +3,30 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Swashbuckle.AspNetCore.Swagger;
 
 namespace PharmacyProjectGRA.Tests;
 
 public sealed class ApiSmokeTests : IClassFixture<PharmacyApiFactory>
 {
     private readonly HttpClient _client;
+    private readonly PharmacyApiFactory _factory;
 
     public ApiSmokeTests(PharmacyApiFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public void SwaggerDocument_CanBeGenerated()
+    {
+        var swaggerProvider = _factory.Services.GetRequiredService<ISwaggerProvider>();
+
+        var exception = Record.Exception(() => swaggerProvider.GetSwagger("v1"));
+
+        Assert.Null(exception);
     }
 
     [Fact]
@@ -21,6 +35,22 @@ public sealed class ApiSmokeTests : IClassFixture<PharmacyApiFactory>
         var response = await _client.GetAsync("/api/pharmacies/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cors_AllowsConfiguredFrontendOrigin()
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            "/api/pharmacies/health");
+        request.Headers.Add("Origin", "http://localhost:5173");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            "http://localhost:5173",
+            response.Headers.GetValues("Access-Control-Allow-Origin").Single());
     }
 
     [Fact]

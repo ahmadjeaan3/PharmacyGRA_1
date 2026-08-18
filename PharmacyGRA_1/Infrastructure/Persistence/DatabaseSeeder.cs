@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Hosting;
 using PharmacyProjectGRA.Application.Abstractions.Medicines;
 using PharmacyProjectGRA.Domain.Constants;
 using PharmacyProjectGRA.Domain.Entities;
@@ -45,6 +46,118 @@ public static class DatabaseSeeder
         await EnsureProfileRolesAsync(context, userManager, cancellationToken);
         await EnsureAdminAccountAsync(userManager, adminAccountOptions);
         await EnsureMedicineCatalogAsync(scope.ServiceProvider, cancellationToken);
+        await EnsureMedicineImagesStoredInDatabaseAsync(
+            context,
+            scope.ServiceProvider,
+            cancellationToken);
+    }
+
+    private static async Task EnsureMedicineImagesStoredInDatabaseAsync(
+        PharmacyDbContext context,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        const string legacyPrefix = "/uploads/medicines/";
+        const long maxImageSize = 5 * 1024 * 1024;
+
+        var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
+        var legacyDirectory = Path.Combine(
+            environment.ContentRootPath,
+            "wwwroot",
+            "uploads",
+            "medicines");
+        var filesByMedicineId = Directory.Exists(legacyDirectory)
+            ? Directory.EnumerateFiles(legacyDirectory)
+                .Select(path => new
+                {
+                    Path = path,
+                    Parsed = Guid.TryParse(
+                        Path.GetFileNameWithoutExtension(path),
+                        out var medicineId),
+                    MedicineId = medicineId
+                })
+                .Where(file => file.Parsed)
+                .GroupBy(file => file.MedicineId)
+                .ToDictionary(group => group.Key, group => group.First().Path)
+            : new Dictionary<Guid, string>();
+        var fileMedicineIds = filesByMedicineId.Keys.ToArray();
+
+        var medicines = await context.Medicines
+            .Where(medicine =>
+                medicine.ImageData == null &&
+                ((medicine.ImageUrl != null &&
+                  medicine.ImageUrl.StartsWith(legacyPrefix)) ||
+                 fileMedicineIds.Contains(medicine.Id)))
+            .ToListAsync(cancellationToken);
+
+        if (medicines.Count == 0)
+        {
+            return;
+        }
+
+        var logger = serviceProvider
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("MedicineImageBootstrap");
+        var imported = 0;
+
+        foreach (var medicine in medicines)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var filePath = filesByMedicineId.GetValueOrDefault(medicine.Id);
+
+            if (filePath is null && medicine.ImageUrl is not null)
+            {
+                filePath = Path.Combine(
+                    legacyDirectory,
+                    Path.GetFileName(medicine.ImageUrl));
+            }
+
+            if (filePath is null)
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(filePath);
+            var contentType = Path.GetExtension(fileName).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                ".webp" => "image/webp",
+                _ => null
+            };
+
+            if (contentType is null || string.IsNullOrWhiteSpace(fileName))
+            {
+                continue;
+            }
+
+            var fileInfo = new FileInfo(filePath);
+
+            if (!fileInfo.Exists ||
+                fileInfo.Length <= 0 ||
+                fileInfo.Length > maxImageSize)
+            {
+                continue;
+            }
+
+            medicine.ImageData = await File.ReadAllBytesAsync(
+                filePath,
+                cancellationToken);
+            medicine.ImageContentType = contentType;
+            medicine.ImageUrl = $"/api/Medicines/{medicine.Id}/image";
+            imported++;
+        }
+
+        if (imported == 0)
+        {
+            return;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        logger.LogInformation(
+            "Imported {Count} legacy medicine images into the database.",
+            imported);
     }
 
     private static async Task EnsureMedicineCatalogAsync(

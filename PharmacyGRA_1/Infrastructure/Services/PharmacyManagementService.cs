@@ -716,6 +716,7 @@ public class PharmacyManagementService(
                 Barcode = x.Barcode,
                 ArabicName = x.ArabicName,
                 DisplayName = x.ArabicName ?? x.Name,
+                ImageUrl = x.ImageUrl,
                 ScientificName = x.ScientificName,
                 ArabicScientificName = x.ArabicScientificName,
                 PurchasePrice = x.PurchasePrice,
@@ -948,6 +949,7 @@ public class PharmacyManagementService(
             MedicineName = inventoryItem.Medicine.Name,
             ArabicMedicineName = inventoryItem.Medicine.ArabicName,
             MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
+            ImageUrl = inventoryItem.Medicine.ImageUrl,
             ScientificName = inventoryItem.Medicine.ScientificName,
             ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
@@ -965,6 +967,7 @@ public class PharmacyManagementService(
             MedicineName = inventoryItem.Medicine.Name,
             ArabicMedicineName = inventoryItem.Medicine.ArabicName,
             MedicineDisplayName = inventoryItem.Medicine.ArabicName ?? inventoryItem.Medicine.Name,
+            ImageUrl = inventoryItem.Medicine.ImageUrl,
             ScientificName = inventoryItem.Medicine.ScientificName,
             ArabicScientificName = inventoryItem.Medicine.ArabicScientificName,
             Manufacturer = inventoryItem.Medicine.Manufacturer,
@@ -1229,7 +1232,6 @@ public class PharmacyManagementService(
             ? null
             : $"https://www.google.com/maps/place/?q=place_id:{placeId}";
 }
-
 
 
 

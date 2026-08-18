@@ -59,6 +59,7 @@ public static class MedicineMappings
             ArabicScientificName = medicine.ArabicScientificName,
             PurchasePrice = medicine.PurchasePrice,
             SellingPrice = medicine.SellingPrice,
+            ImageUrl = medicine.ImageUrl,
             QuantityInStock = medicine.QuantityInStock,
             Manufacturer = medicine.Manufacturer,
             DosageForm = medicine.DosageForm,

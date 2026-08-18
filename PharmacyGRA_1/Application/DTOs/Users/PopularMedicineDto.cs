@@ -22,6 +22,9 @@ namespace PharmacyProjectGRA.Application.DTOs.Users
 
         public string? Capacity { get; set; }
 
+        // صورة الدواء
+        public string? ImageUrl { get; set; }
+
         public bool RequiresPrescription { get; set; }
 
         public int SearchCount { get; set; }
