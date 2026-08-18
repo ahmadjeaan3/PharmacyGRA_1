@@ -2,10 +2,8 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PharmacyProjectGRA.Domain.Entities;
 using PharmacyProjectGRA.Infrastructure.Persistence;
@@ -15,10 +13,11 @@ namespace PharmacyProjectGRA.Infrastructure.Services;
 public class MedicineImageImportService(
     PharmacyDbContext context,
     HttpClient httpClient,
-    IHostEnvironment environment,
     IConfiguration configuration,
     ILogger<MedicineImageImportService> logger)
 {
+    private const long MaxImageSize = 5 * 1024 * 1024;
+
     private const string DailyMedBaseUrl =
         "https://dailymed.nlm.nih.gov/dailymed/services/v2";
 
@@ -42,17 +41,6 @@ public class MedicineImageImportService(
             RequestedCount = medicines.Count
         };
 
-        var webRoot = Path.Combine(
-            environment.ContentRootPath,
-            "wwwroot");
-
-        var imagesDirectory = Path.Combine(
-            webRoot,
-            "uploads",
-            "medicines");
-
-        Directory.CreateDirectory(imagesDirectory);
-
         foreach (var medicine in medicines)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,28 +54,14 @@ public class MedicineImageImportService(
 
                 if (dailyMedImage is not null)
                 {
-                    var extension =
-                        GetSafeExtension(
-                            dailyMedImage.FileName);
-
-                    var localFileName =
-                        $"{medicine.Id}{extension}";
-
-                    var physicalPath =
-                        Path.Combine(
-                            imagesDirectory,
-                            localFileName);
-
                     var downloaded =
                         await DownloadImageAsync(
                             dailyMedImage.Url,
-                            physicalPath,
                             cancellationToken);
 
-                    if (downloaded)
+                    if (downloaded is not null)
                     {
-                        medicine.ImageUrl =
-                            $"/uploads/medicines/{localFileName}";
+                        StoreImage(medicine, downloaded);
 
                         result.SuccessCount++;
 
@@ -132,28 +106,14 @@ public class MedicineImageImportService(
 
                     if (bestCandidate is not null)
                     {
-                        var extension =
-                            GetSafeExtension(
-                                bestCandidate.OriginalUrl);
-
-                        var localFileName =
-                            $"{medicine.Id}{extension}";
-
-                        var physicalPath =
-                            Path.Combine(
-                                imagesDirectory,
-                                localFileName);
-
                         var downloaded =
                             await DownloadImageAsync(
                                 bestCandidate.OriginalUrl,
-                                physicalPath,
                                 cancellationToken);
 
-                        if (downloaded)
+                        if (downloaded is not null)
                         {
-                            medicine.ImageUrl =
-                                $"/uploads/medicines/{localFileName}";
+                            StoreImage(medicine, downloaded);
 
                             result.SuccessCount++;
 
@@ -1746,82 +1706,25 @@ public class MedicineImageImportService(
             };
         }
 
-        var webRoot = Path.Combine(
-            environment.ContentRootPath,
-            "wwwroot");
-
-        var imagesDirectory = Path.Combine(
-            webRoot,
-            "uploads",
-            "medicines");
-
-        Directory.CreateDirectory(imagesDirectory);
-
         try
         {
-            using var response =
-                await httpClient.GetAsync(
-                    imageUrl,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                return new MedicineImageApproveResult
-                {
-                    Success = false,
-                    MedicineId = medicine.Id,
-                    MedicineName = medicine.Name,
-                    SourceUrl = imageUrl,
-                    Error =
-                        $"Could not download image. HTTP {(int)response.StatusCode}."
-                };
-            }
-
-            var mediaType =
-                response.Content.Headers.ContentType?.MediaType;
-
-            if (string.IsNullOrWhiteSpace(mediaType) ||
-                !mediaType.StartsWith(
-                    "image/",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return new MedicineImageApproveResult
-                {
-                    Success = false,
-                    MedicineId = medicine.Id,
-                    MedicineName = medicine.Name,
-                    SourceUrl = imageUrl,
-                    Error = "The selected URL did not return an image."
-                };
-            }
-
-            var extension =
-                GetExtensionFromContentType(
-                    mediaType,
-                    imageUrl);
-
-            var localFileName =
-                $"{medicine.Id}{extension}";
-
-            var physicalPath =
-                Path.Combine(
-                    imagesDirectory,
-                    localFileName);
-
-            await using var sourceStream =
-                await response.Content.ReadAsStreamAsync(
-                    cancellationToken);
-
-            await using var destinationStream =
-                File.Create(physicalPath);
-
-            await sourceStream.CopyToAsync(
-                destinationStream,
+            var downloaded = await DownloadImageAsync(
+                imageUrl,
                 cancellationToken);
 
-            medicine.ImageUrl =
-                $"/uploads/medicines/{localFileName}";
+            if (downloaded is null)
+            {
+                return new MedicineImageApproveResult
+                {
+                    Success = false,
+                    MedicineId = medicine.Id,
+                    MedicineName = medicine.Name,
+                    SourceUrl = imageUrl,
+                    Error = "The selected URL did not return a supported image of 5 MB or less."
+                };
+            }
+
+            StoreImage(medicine, downloaded);
 
             await context.SaveChangesAsync(
                 cancellationToken);
@@ -1868,7 +1771,9 @@ public class MedicineImageImportService(
 
     public async Task<MedicineImageApproveResult> UploadImageAsync(
         Guid medicineId,
-        IFormFile file,
+        Stream fileStream,
+        long fileLength,
+        string? contentType,
         CancellationToken cancellationToken = default)
     {
         if (medicineId == Guid.Empty)
@@ -1881,7 +1786,7 @@ public class MedicineImageImportService(
             };
         }
 
-        if (file is null || file.Length == 0)
+        if (!fileStream.CanRead || fileLength <= 0)
         {
             return new MedicineImageApproveResult
             {
@@ -1891,9 +1796,7 @@ public class MedicineImageImportService(
             };
         }
 
-        const long maxFileSize = 5 * 1024 * 1024;
-
-        if (file.Length > maxFileSize)
+        if (fileLength > MaxImageSize)
         {
             return new MedicineImageApproveResult
             {
@@ -1903,21 +1806,9 @@ public class MedicineImageImportService(
             };
         }
 
-        var contentType =
-            file.ContentType?
-                .Trim()
-                .ToLowerInvariant();
+        var normalizedContentType = NormalizeContentType(contentType);
 
-        var extension = contentType switch
-        {
-            "image/jpeg" => ".jpg",
-            "image/jpg" => ".jpg",
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            _ => null
-        };
-
-        if (extension is null)
+        if (normalizedContentType is null)
         {
             return new MedicineImageApproveResult
             {
@@ -1942,62 +1833,28 @@ public class MedicineImageImportService(
             };
         }
 
-        var webRoot = Path.Combine(
-            environment.ContentRootPath,
-            "wwwroot");
-
-        var imagesDirectory = Path.Combine(
-            webRoot,
-            "uploads",
-            "medicines");
-
-        Directory.CreateDirectory(imagesDirectory);
-
         try
         {
-            // حذف الصورة القديمة إن وجدت
-            if (!string.IsNullOrWhiteSpace(medicine.ImageUrl))
-            {
-                var oldFileName =
-                    Path.GetFileName(
-                        medicine.ImageUrl);
+            var imageData = await ReadImageBytesAsync(
+                fileStream,
+                MaxImageSize,
+                cancellationToken);
 
-                if (!string.IsNullOrWhiteSpace(oldFileName))
+            if (imageData is null ||
+                !HasValidImageSignature(imageData, normalizedContentType))
+            {
+                return new MedicineImageApproveResult
                 {
-                    var oldPhysicalPath =
-                        Path.Combine(
-                            imagesDirectory,
-                            oldFileName);
-
-                    if (File.Exists(oldPhysicalPath))
-                    {
-                        File.Delete(oldPhysicalPath);
-                    }
-                }
+                    Success = false,
+                    MedicineId = medicine.Id,
+                    MedicineName = medicine.Name,
+                    Error = "The uploaded file content is not a valid JPG, PNG or WEBP image."
+                };
             }
 
-            var localFileName =
-                $"{medicine.Id}{extension}";
-
-            var physicalPath =
-                Path.Combine(
-                    imagesDirectory,
-                    localFileName);
-
-            await using (var destinationStream =
-                         new FileStream(
-                             physicalPath,
-                             FileMode.Create,
-                             FileAccess.Write,
-                             FileShare.None))
-            {
-                await file.CopyToAsync(
-                    destinationStream,
-                    cancellationToken);
-            }
-
-            medicine.ImageUrl =
-                $"/uploads/medicines/{localFileName}";
+            StoreImage(
+                medicine,
+                new DownloadedImage(imageData, normalizedContentType));
 
             await context.SaveChangesAsync(
                 cancellationToken);
@@ -2029,6 +1886,23 @@ public class MedicineImageImportService(
     }
 
 
+    public async Task<MedicineStoredImage?> GetStoredImageAsync(
+        Guid medicineId,
+        CancellationToken cancellationToken = default)
+    {
+        return await context.Medicines
+            .AsNoTracking()
+            .Where(medicine =>
+                medicine.Id == medicineId &&
+                medicine.ImageData != null &&
+                medicine.ImageContentType != null)
+            .Select(medicine => new MedicineStoredImage(
+                medicine.ImageData!,
+                medicine.ImageContentType!))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+
     public async Task<MedicineImageResetResult> ResetImageAsync(
         Guid medicineId,
         CancellationToken cancellationToken = default)
@@ -2052,44 +1926,9 @@ public class MedicineImageImportService(
         var previousImageUrl =
             medicine.ImageUrl;
 
-        if (!string.IsNullOrWhiteSpace(
-                previousImageUrl))
-        {
-            try
-            {
-                var fileName =
-                    Path.GetFileName(
-                        previousImageUrl);
-
-                if (!string.IsNullOrWhiteSpace(
-                        fileName))
-                {
-                    var physicalPath =
-                        Path.Combine(
-                            environment.ContentRootPath,
-                            "wwwroot",
-                            "uploads",
-                            "medicines",
-                            fileName);
-
-                    if (File.Exists(
-                            physicalPath))
-                    {
-                        File.Delete(
-                            physicalPath);
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    exception,
-                    "Could not delete existing medicine image for {MedicineId}",
-                    medicineId);
-            }
-        }
-
         medicine.ImageUrl = null;
+        medicine.ImageData = null;
+        medicine.ImageContentType = null;
 
         await context.SaveChangesAsync(
             cancellationToken);
@@ -2103,24 +1942,8 @@ public class MedicineImageImportService(
         };
     }
 
-    private static string GetExtensionFromContentType(
-        string mediaType,
-        string imageUrl)
-    {
-        return mediaType.ToLowerInvariant() switch
-        {
-            "image/jpeg" => ".jpg",
-            "image/jpg" => ".jpg",
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            "image/gif" => ".gif",
-            _ => GetSafeExtension(imageUrl)
-        };
-    }
-
-    private async Task<bool> DownloadImageAsync(
+    private async Task<DownloadedImage?> DownloadImageAsync(
         string sourceUrl,
-        string destinationPath,
         CancellationToken cancellationToken)
     {
         try
@@ -2133,39 +1956,122 @@ public class MedicineImageImportService(
 
             if (!response.IsSuccessStatusCode)
             {
-                return false;
+                return null;
             }
 
-            var contentType =
-                response.Content.Headers
-                    .ContentType?
-                    .MediaType;
+            var contentType = NormalizeContentType(
+                response.Content.Headers.ContentType?.MediaType);
 
-            if (string.IsNullOrWhiteSpace(contentType) ||
-                !contentType.StartsWith(
-                    "image/",
-                    StringComparison.OrdinalIgnoreCase))
+            if (contentType is null ||
+                response.Content.Headers.ContentLength > MaxImageSize)
             {
-                return false;
+                return null;
             }
 
             await using var sourceStream =
                 await response.Content.ReadAsStreamAsync(
                     cancellationToken);
 
-            await using var destinationStream =
-                File.Create(destinationPath);
-
-            await sourceStream.CopyToAsync(
-                destinationStream,
+            var imageData = await ReadImageBytesAsync(
+                sourceStream,
+                MaxImageSize,
                 cancellationToken);
 
-            return true;
+            return imageData is not null &&
+                   HasValidImageSignature(imageData, contentType)
+                ? new DownloadedImage(imageData, contentType)
+                : null;
         }
         catch
         {
-            return false;
+            return null;
         }
+    }
+
+    private static string? NormalizeContentType(string? contentType)
+    {
+        return contentType?.Trim().ToLowerInvariant() switch
+        {
+            "image/jpeg" or "image/jpg" => "image/jpeg",
+            "image/png" => "image/png",
+            "image/webp" => "image/webp",
+            _ => null
+        };
+    }
+
+    private static async Task<byte[]?> ReadImageBytesAsync(
+        Stream source,
+        long maxLength,
+        CancellationToken cancellationToken)
+    {
+        await using var destination = new MemoryStream();
+        var buffer = new byte[81920];
+
+        while (true)
+        {
+            var bytesRead = await source.ReadAsync(
+                buffer.AsMemory(0, buffer.Length),
+                cancellationToken);
+
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            if (destination.Length + bytesRead > maxLength)
+            {
+                return null;
+            }
+
+            await destination.WriteAsync(
+                buffer.AsMemory(0, bytesRead),
+                cancellationToken);
+        }
+
+        return destination.Length == 0
+            ? null
+            : destination.ToArray();
+    }
+
+    private static bool HasValidImageSignature(
+        byte[] data,
+        string contentType)
+    {
+        return contentType switch
+        {
+            "image/jpeg" => data.Length >= 3 &&
+                            data[0] == 0xFF &&
+                            data[1] == 0xD8 &&
+                            data[2] == 0xFF,
+            "image/png" => data.Length >= 8 &&
+                           data[0] == 0x89 &&
+                           data[1] == 0x50 &&
+                           data[2] == 0x4E &&
+                           data[3] == 0x47 &&
+                           data[4] == 0x0D &&
+                           data[5] == 0x0A &&
+                           data[6] == 0x1A &&
+                           data[7] == 0x0A,
+            "image/webp" => data.Length >= 12 &&
+                            data[0] == 0x52 &&
+                            data[1] == 0x49 &&
+                            data[2] == 0x46 &&
+                            data[3] == 0x46 &&
+                            data[8] == 0x57 &&
+                            data[9] == 0x45 &&
+                            data[10] == 0x42 &&
+                            data[11] == 0x50,
+            _ => false
+        };
+    }
+
+    private static void StoreImage(
+        Medicine medicine,
+        DownloadedImage image)
+    {
+        medicine.ImageData = image.Data;
+        medicine.ImageContentType = image.ContentType;
+        medicine.ImageUrl = $"/api/Medicines/{medicine.Id}/image";
     }
 
     private static string BuildExternalSearchQuery(
@@ -2339,24 +2245,6 @@ public class MedicineImageImportService(
         return null;
     }
 
-    private static string GetSafeExtension(
-        string fileName)
-    {
-        var extension =
-            Path.GetExtension(fileName)
-                .ToLowerInvariant();
-
-        return extension switch
-        {
-            ".jpg" => ".jpg",
-            ".jpeg" => ".jpg",
-            ".png" => ".png",
-            ".webp" => ".webp",
-            ".gif" => ".gif",
-            _ => ".jpg"
-        };
-    }
-
     private sealed class DailyMedSplItem
     {
         public string SetId { get; set; } = string.Empty;
@@ -2369,6 +2257,10 @@ public class MedicineImageImportService(
         public string MimeType { get; set; } = string.Empty;
         public string Url { get; set; } = string.Empty;
     }
+
+    private sealed record DownloadedImage(
+        byte[] Data,
+        string ContentType);
 
     private sealed class DailyMedImageResult
     {
@@ -2480,3 +2372,7 @@ public class MedicineImageResetResult
 
     public string? Error { get; set; }
 }
+
+public sealed record MedicineStoredImage(
+    byte[] Data,
+    string ContentType);

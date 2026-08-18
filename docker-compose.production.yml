@@ -36,6 +36,15 @@ services:
       AdminAccount__Email: ${ADMIN_EMAIL:-admin@pharmacy.local}
       AdminAccount__Password: ${ADMIN_PASSWORD:-}
       AdminAccount__PhoneNumber: ${ADMIN_PHONE_NUMBER:-}
+      PasswordReset__SmtpEnabled: ${SMTP_ENABLED:-false}
+      PasswordReset__SmtpHost: ${SMTP_HOST:-}
+      PasswordReset__SmtpPort: ${SMTP_PORT:-587}
+      PasswordReset__EnableSsl: ${SMTP_ENABLE_SSL:-true}
+      PasswordReset__Username: ${SMTP_USERNAME:-}
+      PasswordReset__Password: ${SMTP_PASSWORD:-}
+      PasswordReset__FromEmail: ${SMTP_FROM_EMAIL:-}
+      PasswordReset__FromName: ${SMTP_FROM_NAME:-دوائي}
+      PasswordReset__ExposeTokenInDevelopment: "false"
       SmartPharmacyBot__Enabled: "true"
       SmartPharmacyBot__BaseUrl: http://smart-pharmacy-bot:8000
       SmartPharmacyBot__ApiKey: ${SMART_BOT_API_KEY:?SMART_BOT_API_KEY is required}

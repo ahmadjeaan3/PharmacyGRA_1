@@ -9,6 +9,8 @@ public class Medicine : BaseEntity
     public string? ArabicName { get; set; }
     public string? ArabicNameNormalized { get; set; }
     public string? ImageUrl { get; set; }
+    public byte[]? ImageData { get; set; }
+    public string? ImageContentType { get; set; }
     public string? ScientificName { get; set; }
     public string? ArabicScientificName { get; set; }
     public string? ArabicScientificNameNormalized { get; set; }

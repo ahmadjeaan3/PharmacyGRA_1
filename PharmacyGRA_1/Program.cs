@@ -58,34 +58,6 @@ builder.Services.AddHttpClient<MedicineImageImportService>(client =>
 });
 
 
-// ==========================================
-// CORS
-// Flutter Web + React على localhost
-// ==========================================
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("FrontendApp", policy =>
-    {
-        policy
-            .SetIsOriginAllowed(origin =>
-            {
-                if (!Uri.TryCreate(
-                        origin,
-                        UriKind.Absolute,
-                        out var uri))
-                {
-                    return false;
-                }
-
-                return uri.Host == "localhost" ||
-                       uri.Host == "127.0.0.1";
-            })
-            .AllowAnyHeader()
-            .AllowAnyMethod();
-    });
-});
-
-
 var app = builder.Build();
 
 
@@ -335,11 +307,14 @@ if (app.Environment.IsDevelopment())
             MedicineImageImportService service,
             CancellationToken cancellationToken) =>
         {
-            var result =
-                await service.UploadImageAsync(
-                    medicineId,
-                    file,
-                    cancellationToken);
+            await using var stream = file.OpenReadStream();
+
+            var result = await service.UploadImageAsync(
+                medicineId,
+                stream,
+                file.Length,
+                file.ContentType,
+                cancellationToken);
 
             if (!result.Success)
             {

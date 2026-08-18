@@ -49,6 +49,24 @@ public class MedicinesController(
             : Ok(medicine);
     }
 
+    [AllowAnonymous]
+    [HttpGet("{id:guid}/image")]
+    [Produces("image/jpeg", "image/png", "image/webp")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetImage(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var image = await medicineImageImportService.GetStoredImageAsync(
+            id,
+            cancellationToken);
+
+        return image is null
+            ? NotFound()
+            : File(image.Data, image.ContentType);
+    }
+
     [HttpPost]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(MedicineDto), StatusCodes.Status201Created)]
@@ -91,9 +109,11 @@ public class MedicinesController(
     [RequestSizeLimit(5 * 1024 * 1024)]
     public async Task<IActionResult> UploadImage(
         Guid id,
-        [FromForm] IFormFile file,
+        [FromForm] UploadMedicineImageRequest request,
         CancellationToken cancellationToken)
     {
+        var file = request.File;
+
         if (file is null || file.Length == 0)
         {
             return BadRequest(new
@@ -102,11 +122,14 @@ public class MedicinesController(
             });
         }
 
-        var result =
-            await medicineImageImportService.UploadImageAsync(
-                id,
-                file,
-                cancellationToken);
+        await using var stream = file.OpenReadStream();
+
+        var result = await medicineImageImportService.UploadImageAsync(
+            id,
+            stream,
+            file.Length,
+            file.ContentType,
+            cancellationToken);
 
         if (!result.Success)
         {

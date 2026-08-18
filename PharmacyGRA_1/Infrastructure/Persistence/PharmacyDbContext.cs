@@ -272,6 +272,8 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.Composition).HasMaxLength(2000);
             entity.Property(x => x.Description).HasMaxLength(1000);
             entity.Property(x => x.ImageUrl).HasMaxLength(2000);
+            entity.Property(x => x.ImageData).HasColumnType("varbinary(max)");
+            entity.Property(x => x.ImageContentType).HasMaxLength(50);
             entity.HasIndex(x => x.Name);
             entity.HasIndex(x => x.Barcode).IsUnique().HasFilter("[Barcode] IS NOT NULL");
             entity.HasIndex(x => x.ArabicNameNormalized);
