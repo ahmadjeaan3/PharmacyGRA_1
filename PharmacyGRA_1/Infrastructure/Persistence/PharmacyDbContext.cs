@@ -45,6 +45,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<SupplyPayment> SupplyPayments => Set<SupplyPayment>();
     public DbSet<SupplyReturn> SupplyReturns => Set<SupplyReturn>();
     public DbSet<MedicineRecall> MedicineRecalls => Set<MedicineRecall>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -647,6 +648,22 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.GoogleMapsUrl).HasMaxLength(2000);
             entity.Property(x => x.TypesJson).HasMaxLength(4000);
             entity.HasIndex(x => x.PlaceId).IsUnique();
+        });
+
+        builder.Entity<AuditLog>(entity =>
+        {
+            entity.ToTable("AuditLogs");
+            entity.Property(x => x.UserName).HasMaxLength(200);
+            entity.Property(x => x.UserRole).HasMaxLength(50);
+            entity.Property(x => x.Action).HasMaxLength(50);
+            entity.Property(x => x.Area).HasMaxLength(100);
+            entity.Property(x => x.HttpMethod).HasMaxLength(10);
+            entity.Property(x => x.Path).HasMaxLength(500);
+            entity.Property(x => x.IpAddress).HasMaxLength(64);
+            entity.Property(x => x.UserAgent).HasMaxLength(500);
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => new { x.Area, x.Action, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
         });
     }
 }

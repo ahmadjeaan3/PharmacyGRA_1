@@ -1160,6 +1160,8 @@ public sealed class SupplyChainService(
     }
 
     private IQueryable<PharmacySupplyOrder> OrderQuery() => db.PharmacySupplyOrders
+        .AsNoTracking()
+        .AsSplitQuery()
         .Include(x => x.PharmacyProfile).ThenInclude(x => x.AppUser)
         .Include(x => x.WarehouseProfile).ThenInclude(x => x.AppUser)
         .Include(x => x.Items).ThenInclude(x => x.Medicine)

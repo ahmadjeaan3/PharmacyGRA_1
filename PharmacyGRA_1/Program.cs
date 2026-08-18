@@ -137,6 +137,9 @@ app.UseMiddleware<ActiveAccountMiddleware>();
 // ==========================================
 app.UseAuthorization();
 
+// Persist security-safe metadata for every state-changing API request.
+app.UseMiddleware<AuditLogMiddleware>();
+
 
 // ==========================================
 // Controllers
