@@ -70,6 +70,24 @@ public sealed class SupplyChainService(
         return (await source.OrderBy(x => x.ExpiryDateUtc).ToListAsync(ct)).Select(MapBatch).ToList();
     }
 
+    public async Task<IReadOnlyList<AdminMedicineBatchDto>> GetAdminBatchesAsync(string? query, CancellationToken ct)
+    {
+        var source = db.MedicineBatches.AsNoTracking()
+            .Include(x => x.Medicine)
+            .Include(x => x.WarehouseProfile)
+            .AsQueryable();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var term = query.Trim();
+            source = source.Where(x => x.WarehouseProfile.WarehouseName.Contains(term) ||
+                x.Medicine.Name.Contains(term) || x.BatchNumber.Contains(term));
+        }
+        var items = await source.OrderBy(x => x.WarehouseProfile.WarehouseName)
+            .ThenBy(x => x.ExpiryDateUtc).Take(1000).ToListAsync(ct);
+        return items.Select(x => new AdminMedicineBatchDto(
+            x.WarehouseProfileId, x.WarehouseProfile.WarehouseName, MapBatch(x))).ToList();
+    }
+
     public async Task<MedicineBatchDto> UpsertBatchAsync(Guid userId, Guid? batchId, UpsertMedicineBatchRequest request, CancellationToken ct)
     {
         var warehouse = await WarehouseAsync(userId, ct);
@@ -499,6 +517,38 @@ public sealed class SupplyChainService(
             shipmentCounts.TryGetValue(x.Id, out var counts);
             var onShift = IsOnShift(x, DateTime.Now);
             return MapRepresentative(x, counts?.Active ?? 0, counts?.Completed ?? 0, onShift);
+        }).ToList();
+    }
+
+    public async Task<IReadOnlyList<AdminRepresentativeDto>> GetAdminRepresentativesAsync(string? query, CancellationToken ct)
+    {
+        var source = db.WarehouseRepresentativeProfiles.AsNoTracking()
+            .Include(x => x.AppUser)
+            .Include(x => x.WarehouseProfile)
+            .AsQueryable();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var term = query.Trim();
+            source = source.Where(x => x.WarehouseProfile.WarehouseName.Contains(term) ||
+                x.AppUser.FullName.Contains(term) || x.EmployeeCode.Contains(term));
+        }
+        var representatives = await source.OrderBy(x => x.WarehouseProfile.WarehouseName)
+            .ThenBy(x => x.AppUser.FullName).Take(1000).ToListAsync(ct);
+        var ids = representatives.Select(x => x.Id).ToList();
+        var shipmentCounts = await db.DeliveryShipments.AsNoTracking()
+            .Where(x => x.RepresentativeProfileId != null && ids.Contains(x.RepresentativeProfileId.Value))
+            .GroupBy(x => x.RepresentativeProfileId!.Value)
+            .Select(x => new
+            {
+                RepresentativeId = x.Key,
+                Active = x.Count(s => s.Status != ShipmentStatuses.Delivered && s.Status != ShipmentStatuses.Failed && s.Status != ShipmentStatuses.Returned),
+                Completed = x.Count(s => s.Status == ShipmentStatuses.Delivered)
+            }).ToDictionaryAsync(x => x.RepresentativeId, ct);
+        return representatives.Select(x =>
+        {
+            shipmentCounts.TryGetValue(x.Id, out var counts);
+            return new AdminRepresentativeDto(x.WarehouseProfileId, x.WarehouseProfile.WarehouseName,
+                MapRepresentative(x, counts?.Active ?? 0, counts?.Completed ?? 0, IsOnShift(x, DateTime.Now)));
         }).ToList();
     }
 

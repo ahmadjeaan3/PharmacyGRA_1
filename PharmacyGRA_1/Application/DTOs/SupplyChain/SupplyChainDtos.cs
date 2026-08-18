@@ -26,6 +26,11 @@ public sealed record MedicineBatchDto(
     bool IsActive,
     string Health);
 
+public sealed record AdminMedicineBatchDto(
+    Guid WarehouseId,
+    string WarehouseName,
+    MedicineBatchDto Batch);
+
 public sealed record UpsertMedicineBatchRequest(
     Guid MedicineId,
     string BatchNumber,
@@ -146,6 +151,11 @@ public sealed record RepresentativeDto(
     string? AvailabilityNote,
     int ActiveDeliveries,
     int CompletedDeliveries);
+
+public sealed record AdminRepresentativeDto(
+    Guid WarehouseId,
+    string WarehouseName,
+    RepresentativeDto Representative);
 
 public sealed record CreateRepresentativeRequest(
     string FullName,

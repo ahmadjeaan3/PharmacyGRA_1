@@ -18,6 +18,10 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
     [HttpGet("warehouse/batches"), Authorize(Roles = ApplicationRoles.Warehouse)]
     public Task<IActionResult> Batches([FromQuery] string? query, CancellationToken ct) => Run(() => service.GetWarehouseBatchesAsync(UserId(), query, ct));
 
+    [HttpGet("admin/batches"), Authorize(Roles = ApplicationRoles.Admin)]
+    public Task<IActionResult> AdminBatches([FromQuery] string? query, CancellationToken ct) =>
+        Run(() => service.GetAdminBatchesAsync(query, ct));
+
     [HttpPost("warehouse/batches"), Authorize(Roles = ApplicationRoles.Warehouse)]
     public Task<IActionResult> AddBatch([FromBody] UpsertMedicineBatchRequest request, CancellationToken ct) => Run(() => service.UpsertBatchAsync(UserId(), null, request, ct));
 
@@ -44,6 +48,10 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
 
     [HttpGet("warehouse/representatives"), Authorize(Roles = ApplicationRoles.Warehouse)]
     public Task<IActionResult> Representatives(CancellationToken ct) => Run(() => service.GetRepresentativesAsync(UserId(), ct));
+
+    [HttpGet("admin/representatives"), Authorize(Roles = ApplicationRoles.Admin)]
+    public Task<IActionResult> AdminRepresentatives([FromQuery] string? query, CancellationToken ct) =>
+        Run(() => service.GetAdminRepresentativesAsync(query, ct));
 
     [HttpPost("warehouse/representatives"), Authorize(Roles = ApplicationRoles.Warehouse)]
     public Task<IActionResult> CreateRepresentative([FromBody] CreateRepresentativeRequest request, CancellationToken ct) => Run(() => service.CreateRepresentativeAsync(UserId(), request, ct));

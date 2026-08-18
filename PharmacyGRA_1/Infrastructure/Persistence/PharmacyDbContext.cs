@@ -46,6 +46,8 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<SupplyReturn> SupplyReturns => Set<SupplyReturn>();
     public DbSet<MedicineRecall> MedicineRecalls => Set<MedicineRecall>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SosAlert> SosAlerts => Set<SosAlert>();
+    public DbSet<SosAlertRecipient> SosAlertRecipients => Set<SosAlertRecipient>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -648,6 +650,26 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.GoogleMapsUrl).HasMaxLength(2000);
             entity.Property(x => x.TypesJson).HasMaxLength(4000);
             entity.HasIndex(x => x.PlaceId).IsUnique();
+        });
+
+        builder.Entity<SosAlert>(entity =>
+        {
+            entity.ToTable("SosAlerts");
+            entity.Property(x => x.Message).HasMaxLength(500);
+            entity.Property(x => x.MedicineName).HasMaxLength(200);
+            entity.Property(x => x.Status).HasMaxLength(30);
+            entity.Property(x => x.ResolutionNote).HasMaxLength(1000);
+            entity.Property(x => x.HandledByName).HasMaxLength(200);
+            entity.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            entity.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<SosAlertRecipient>(entity =>
+        {
+            entity.ToTable("SosAlertRecipients");
+            entity.HasIndex(x => new { x.SosAlertId, x.RecipientUserId }).IsUnique();
+            entity.HasIndex(x => x.RecipientUserId);
+            entity.HasOne(x => x.SosAlert).WithMany(x => x.Recipients).HasForeignKey(x => x.SosAlertId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<AuditLog>(entity =>

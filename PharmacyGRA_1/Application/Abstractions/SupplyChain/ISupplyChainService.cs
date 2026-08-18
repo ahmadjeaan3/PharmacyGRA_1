@@ -6,6 +6,7 @@ public interface ISupplyChainService
 {
     Task<SupplyDashboardDto> GetWarehouseDashboardAsync(Guid userId, CancellationToken ct);
     Task<IReadOnlyList<MedicineBatchDto>> GetWarehouseBatchesAsync(Guid userId, string? query, CancellationToken ct);
+    Task<IReadOnlyList<AdminMedicineBatchDto>> GetAdminBatchesAsync(string? query, CancellationToken ct);
     Task<MedicineBatchDto> UpsertBatchAsync(Guid userId, Guid? batchId, UpsertMedicineBatchRequest request, CancellationToken ct);
     Task<IReadOnlyList<WarehouseMarketplaceDto>> GetMarketplaceAsync(Guid pharmacyUserId, string? query, CancellationToken ct);
     Task<IReadOnlyList<WarehouseCatalogItemDto>> GetWarehouseCatalogAsync(Guid warehouseId, string? query, CancellationToken ct);
@@ -14,6 +15,7 @@ public interface ISupplyChainService
     Task<SupplyOrderDto> UpdateOrderStatusAsync(Guid warehouseUserId, Guid orderId, UpdateSupplyOrderStatusRequest request, CancellationToken ct);
     Task<SupplyOrderDto> AssignShipmentAsync(Guid warehouseUserId, Guid orderId, AssignShipmentRequest request, CancellationToken ct);
     Task<IReadOnlyList<RepresentativeDto>> GetRepresentativesAsync(Guid warehouseUserId, CancellationToken ct);
+    Task<IReadOnlyList<AdminRepresentativeDto>> GetAdminRepresentativesAsync(string? query, CancellationToken ct);
     Task<RepresentativeDto> CreateRepresentativeAsync(Guid warehouseUserId, CreateRepresentativeRequest request, CancellationToken ct);
     Task<RepresentativeDto> UpdateRepresentativeAsync(Guid warehouseUserId, Guid representativeId, UpdateRepresentativeRequest request, CancellationToken ct);
     Task<IReadOnlyList<SupplyInvoiceDto>> GetInvoicesAsync(Guid userId, string role, string? status, CancellationToken ct);
