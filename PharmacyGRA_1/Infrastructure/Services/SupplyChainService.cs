@@ -713,55 +713,84 @@ public sealed class SupplyChainService(
         RecordSupplyPaymentRequest request,
         CancellationToken ct)
     {
-        var invoice = await InvoiceQuery().SingleOrDefaultAsync(x => x.Id == invoiceId, ct)
+        var invoice = await InvoiceQuery().AsNoTracking().SingleOrDefaultAsync(x => x.Id == invoiceId, ct)
             ?? throw new KeyNotFoundException("Invoice was not found.");
         EnsureInvoiceAccess(invoice, userId, role);
         if (role is not (ApplicationRoles.Warehouse or ApplicationRoles.Pharmacy))
             throw new UnauthorizedAccessException();
         if (invoice.Status == SupplyInvoiceStatuses.Cancelled)
             throw new InvalidOperationException("الفاتورة ملغاة.");
-        var remaining = invoice.TotalAmount - invoice.PaidAmount;
-        if (request.Amount <= 0 || request.Amount > remaining)
-            throw new InvalidOperationException("مبلغ الدفعة يجب أن يكون أكبر من صفر وألا يتجاوز الرصيد المتبقي.");
         if (request.Method is not (
             SupplyPaymentMethods.CashOnDelivery or
             SupplyPaymentMethods.BankTransfer or
             SupplyPaymentMethods.Credit))
             throw new InvalidOperationException("طريقة الدفع غير مدعومة.");
 
-        var payment = new SupplyPayment
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            SupplyInvoiceId = invoice.Id,
-            Amount = request.Amount,
-            Method = request.Method,
-            Status = SupplyPaymentStatuses.Paid,
-            ReferenceNumber = request.ReferenceNumber?.Trim(),
-            Note = request.Note?.Trim(),
-            RecordedByUserId = userId
-        };
-        invoice.Payments.Add(payment);
-        invoice.PaidAmount += request.Amount;
-        var fullyPaid = invoice.PaidAmount >= invoice.TotalAmount;
-        invoice.PaymentStatus = fullyPaid
-            ? SupplyPaymentStatuses.Paid
-            : SupplyPaymentStatuses.PartiallyPaid;
-        invoice.Status = fullyPaid
-            ? SupplyInvoiceStatuses.Paid
-            : SupplyInvoiceStatuses.PartiallyPaid;
-        invoice.PaidAtUtc = fullyPaid ? DateTime.UtcNow : null;
-        await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var current = await db.SupplyInvoices.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == invoiceId, ct)
+                ?? throw new KeyNotFoundException("Invoice was not found.");
+            if (current.Status == SupplyInvoiceStatuses.Cancelled)
+                throw new InvalidOperationException("الفاتورة ملغاة.");
+            var remaining = Math.Max(0, current.TotalAmount - current.PaidAmount);
+            if (request.Amount <= 0 || request.Amount > remaining)
+                throw new InvalidOperationException("مبلغ الدفعة يجب أن يكون أكبر من صفر وألا يتجاوز الرصيد المتبقي الحالي.");
+
+            var paidAt = DateTime.UtcNow;
+            var newPaidAmount = current.PaidAmount + request.Amount;
+            var fullyPaid = newPaidAmount >= current.TotalAmount;
+            var updatedRows = await db.SupplyInvoices
+                .Where(x => x.Id == invoiceId && x.PaidAmount == current.PaidAmount)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.PaidAmount, newPaidAmount)
+                    .SetProperty(x => x.PaymentMethod, request.Method)
+                    .SetProperty(x => x.PaymentStatus, fullyPaid ? SupplyPaymentStatuses.Paid : SupplyPaymentStatuses.PartiallyPaid)
+                    .SetProperty(x => x.Status, fullyPaid ? SupplyInvoiceStatuses.Paid : SupplyInvoiceStatuses.PartiallyPaid)
+                    .SetProperty(x => x.PaidAtUtc, fullyPaid ? paidAt : null), ct);
+            if (updatedRows == 0)
+                throw new InvalidOperationException("تغيّر رصيد الفاتورة أثناء تسجيل الدفعة. تم تحديث البيانات؛ راجع الرصيد الحالي ثم أعد المحاولة.");
+
+            db.SupplyPayments.Add(new SupplyPayment
+            {
+                SupplyInvoiceId = invoiceId,
+                Amount = request.Amount,
+                Method = request.Method,
+                Status = SupplyPaymentStatuses.Paid,
+                ReferenceNumber = request.ReferenceNumber?.Trim(),
+                Note = request.Note?.Trim(),
+                RecordedByUserId = userId,
+                PaidAtUtc = paidAt
+            });
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        });
+
+        db.ChangeTracker.Clear();
+        invoice = await InvoiceQuery().AsNoTracking().SingleAsync(x => x.Id == invoiceId, ct);
 
         var recipientId = role == ApplicationRoles.Warehouse
             ? invoice.PharmacySupplyOrder.PharmacyProfile.AppUserId
             : invoice.PharmacySupplyOrder.WarehouseProfile.AppUserId;
-        await notifications.CreateAsync(
-            recipientId,
-            "SupplyPayment",
-            "تم تسجيل دفعة على فاتورة التوريد",
-            $"تم تسجيل {request.Amount:N0} ل.س على الفاتورة {invoice.InvoiceNumber}. المتبقي {Math.Max(0, invoice.TotalAmount - invoice.PaidAmount):N0} ل.س.",
-            invoice.Id,
-            nameof(SupplyInvoice),
-            ct);
+        try
+        {
+            await notifications.CreateAsync(
+                recipientId,
+                "SupplyPayment",
+                "تم تسجيل دفعة على فاتورة التوريد",
+                $"تم تسجيل {request.Amount:N0} ل.س على الفاتورة {invoice.InvoiceNumber}. المتبقي {Math.Max(0, invoice.TotalAmount - invoice.PaidAmount):N0} ل.س.",
+                invoice.Id,
+                nameof(SupplyInvoice),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Payment for invoice {InvoiceId} was saved, but notification creation failed.", invoice.Id);
+            db.ChangeTracker.Clear();
+        }
         return MapInvoice(invoice);
     }
 
@@ -939,6 +968,26 @@ public sealed class SupplyChainService(
         if (order.Shipment.Status != ShipmentStatuses.Arrived)
             throw new InvalidOperationException("لا يمكن تأكيد الاستلام قبل وصول المندوب إلى الصيدلية.");
 
+        var paymentChoice = request.PaymentChoice?.Trim() ?? "None";
+        if (paymentChoice is not ("Full" or "Partial" or "None"))
+            throw new InvalidOperationException("خيار الدفع عند الاستلام غير صالح.");
+        var remainingBeforeDelivery = order.Invoice is null
+            ? 0
+            : Math.Max(0, order.Invoice.TotalAmount - order.Invoice.PaidAmount);
+        var paymentAmount = paymentChoice switch
+        {
+            "Full" => remainingBeforeDelivery,
+            "Partial" => request.PaymentAmount ?? 0,
+            _ => 0
+        };
+        if (paymentChoice == "Partial" && (paymentAmount <= 0 || paymentAmount >= remainingBeforeDelivery))
+            throw new InvalidOperationException("الدفعة الجزئية يجب أن تكون أكبر من صفر وأقل من الرصيد المتبقي.");
+        if (paymentChoice != "None" && order.Invoice is null)
+            throw new InvalidOperationException("لا توجد فاتورة مرتبطة بالشحنة لتسجيل الدفعة.");
+        var paymentMethod = request.PaymentMethod?.Trim() ?? SupplyPaymentMethods.CashOnDelivery;
+        if (paymentMethod is not (SupplyPaymentMethods.CashOnDelivery or SupplyPaymentMethods.BankTransfer or SupplyPaymentMethods.Credit))
+            throw new InvalidOperationException("طريقة الدفع غير صالحة.");
+
         var now = DateTime.UtcNow;
         var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
@@ -1008,30 +1057,29 @@ public sealed class SupplyChainService(
             Status = ShipmentStatuses.Delivered,
             Note = request.ProofNote?.Trim()
         });
-        if (order.Invoice is not null &&
-            order.Invoice.PaymentMethod == SupplyPaymentMethods.CashOnDelivery &&
-            order.Invoice.PaymentStatus != SupplyPaymentStatuses.Paid)
+        if (order.Invoice is not null && paymentAmount > 0)
         {
-            var cashAmount = Math.Max(0, order.Invoice.TotalAmount - order.Invoice.PaidAmount);
-            if (cashAmount > 0)
+            var newPaidAmount = Math.Min(order.Invoice.TotalAmount, order.Invoice.PaidAmount + paymentAmount);
+            var fullyPaid = newPaidAmount >= order.Invoice.TotalAmount;
+            db.SupplyPayments.Add(new SupplyPayment
             {
-                db.SupplyPayments.Add(new SupplyPayment
-                {
-                    SupplyInvoiceId = order.Invoice.Id,
-                    Amount = cashAmount,
-                    Method = SupplyPaymentMethods.CashOnDelivery,
-                    Status = SupplyPaymentStatuses.Paid,
-                    Note = "تم تحصيل المبلغ عند تأكيد استلام الشحنة.",
-                    RecordedByUserId = pharmacyUserId,
-                    PaidAtUtc = now
-                });
-            }
+                SupplyInvoiceId = order.Invoice.Id,
+                Amount = paymentAmount,
+                Method = paymentMethod,
+                Status = SupplyPaymentStatuses.Paid,
+                Note = paymentChoice == "Full"
+                    ? "تم تحصيل كامل الرصيد عند استلام الشحنة."
+                    : "تم تحصيل دفعة جزئية عند استلام الشحنة.",
+                RecordedByUserId = pharmacyUserId,
+                PaidAtUtc = now
+            });
             await db.SupplyInvoices.Where(x => x.Id == order.Invoice.Id)
                 .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.PaidAmount, x => x.TotalAmount)
-                    .SetProperty(x => x.PaymentStatus, SupplyPaymentStatuses.Paid)
-                    .SetProperty(x => x.Status, SupplyInvoiceStatuses.Paid)
-                    .SetProperty(x => x.PaidAtUtc, now), ct);
+                    .SetProperty(x => x.PaidAmount, newPaidAmount)
+                    .SetProperty(x => x.PaymentMethod, paymentMethod)
+                    .SetProperty(x => x.PaymentStatus, fullyPaid ? SupplyPaymentStatuses.Paid : SupplyPaymentStatuses.PartiallyPaid)
+                    .SetProperty(x => x.Status, fullyPaid ? SupplyInvoiceStatuses.Paid : SupplyInvoiceStatuses.PartiallyPaid)
+                    .SetProperty(x => x.PaidAtUtc, fullyPaid ? now : null), ct);
         }
         if (order.Shipment.RepresentativeProfileId is Guid representativeId)
         {
@@ -1057,6 +1105,9 @@ public sealed class SupplyChainService(
 
     public async Task<SupplyReturnDto> CreateReturnAsync(Guid pharmacyUserId, Guid orderId, CreateSupplyReturnRequest request, CancellationToken ct)
     {
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 3 or > 1000)
+            throw new InvalidOperationException("سبب الإرجاع يجب أن يكون واضحًا ومن 3 إلى 1000 حرف.");
         var pharmacy = await PharmacyAsync(pharmacyUserId, ct);
         var order = await FindOrderAsync(orderId, ct);
         if (order.PharmacyProfileId != pharmacy.Id || order.Status != SupplyOrderStatuses.Delivered) throw new InvalidOperationException("Only delivered orders can be returned.");
@@ -1073,11 +1124,19 @@ public sealed class SupplyChainService(
             .SingleOrDefaultAsync(ct) ?? 0;
         if (pharmacyStock < request.Quantity)
             throw new InvalidOperationException("مخزون الصيدلية الحالي لا يكفي لإرجاع هذه الكمية.");
-        var entity = new SupplyReturn { PharmacySupplyOrderId = order.Id, PharmacySupplyOrderItemId = item.Id, Quantity = request.Quantity, Reason = request.Reason.Trim() };
+        var entity = new SupplyReturn { PharmacySupplyOrderId = order.Id, PharmacySupplyOrderItemId = item.Id, Quantity = request.Quantity, Reason = reason };
         db.SupplyReturns.Add(entity);
         await db.SaveChangesAsync(ct);
-        await notifications.CreateAsync(order.WarehouseProfile.AppUserId, "SupplyReturn", "طلب مرتجع جديد",
-            $"أرسلت {pharmacy.PharmacyName} طلب مرتجع للطلب {order.OrderCode}.", entity.Id, nameof(SupplyReturn), ct);
+        try
+        {
+            await notifications.CreateAsync(order.WarehouseProfile.AppUserId, "SupplyReturn", "طلب مرتجع جديد",
+                $"أرسلت {pharmacy.PharmacyName} طلب مرتجع للطلب {order.OrderCode}.", entity.Id, nameof(SupplyReturn), ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Return {ReturnId} was created, but the warehouse notification failed.", entity.Id);
+            db.ChangeTracker.Clear();
+        }
         return MapReturn(entity, order, item);
     }
 
@@ -1101,6 +1160,7 @@ public sealed class SupplyChainService(
         var warehouse = await WarehouseAsync(warehouseUserId, ct);
         var entity = await db.SupplyReturns.Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile)
             .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile)
+            .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Invoice).ThenInclude(x => x!.Payments)
             .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine)
             .SingleOrDefaultAsync(x => x.Id == returnId && x.PharmacySupplyOrder.WarehouseProfileId == warehouse.Id, ct)
             ?? throw new KeyNotFoundException("Return was not found.");
@@ -1119,31 +1179,66 @@ public sealed class SupplyChainService(
 
         if (request.Status == SupplyReturnStatuses.Completed)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var item = entity.PharmacySupplyOrderItem;
-            if (item.MedicineBatchId is not Guid batchId)
-                throw new InvalidOperationException("لا يمكن إعادة الكمية لأن دفعة التوريد غير معروفة.");
+            var strategy = db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                var item = entity.PharmacySupplyOrderItem;
+                if (item.MedicineBatchId is not Guid batchId)
+                    throw new InvalidOperationException("لا يمكن إعادة الكمية لأن دفعة التوريد غير معروفة.");
 
-            var inventoryRows = await db.InventoryItems
-                .Where(x => x.PharmacyProfileId == entity.PharmacySupplyOrder.PharmacyProfileId &&
-                            x.MedicineId == item.MedicineId && x.Quantity >= entity.Quantity)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Quantity, x => x.Quantity - entity.Quantity)
-                    .SetProperty(x => x.IsAvailable, x => x.Quantity - entity.Quantity > 0), ct);
-            if (inventoryRows == 0)
-                throw new InvalidOperationException("مخزون الصيدلية لم يعد يحتوي الكمية المطلوبة لإكمال المرتجع.");
+                var inventoryRows = await db.InventoryItems
+                    .Where(x => x.PharmacyProfileId == entity.PharmacySupplyOrder.PharmacyProfileId &&
+                                x.MedicineId == item.MedicineId && x.Quantity >= entity.Quantity)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Quantity, x => x.Quantity - entity.Quantity)
+                        .SetProperty(x => x.IsAvailable, x => x.Quantity - entity.Quantity > 0), ct);
+                if (inventoryRows == 0)
+                    throw new InvalidOperationException("مخزون الصيدلية لم يعد يحتوي الكمية المطلوبة لإكمال المرتجع.");
 
-            var batchRows = await db.MedicineBatches
-                .Where(x => x.Id == batchId && x.WarehouseProfileId == warehouse.Id)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable + entity.Quantity), ct);
-            if (batchRows == 0)
-                throw new InvalidOperationException("تعذر العثور على دفعة المستودع المرتبطة بالمرتجع.");
+                var batchRows = await db.MedicineBatches
+                    .Where(x => x.Id == batchId && x.WarehouseProfileId == warehouse.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable + entity.Quantity), ct);
+                if (batchRows == 0)
+                    throw new InvalidOperationException("تعذر العثور على دفعة المستودع المرتبطة بالمرتجع.");
 
-            entity.Status = request.Status;
-            entity.ReviewNote = reviewNote;
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+                var invoice = entity.PharmacySupplyOrder.Invoice;
+                if (invoice is not null && invoice.Status != SupplyInvoiceStatuses.Cancelled)
+                {
+                    var refundAmount = Math.Min(item.UnitPrice * entity.Quantity, invoice.TotalAmount);
+                    var cashRefund = Math.Min(invoice.PaidAmount, refundAmount);
+                    invoice.Subtotal = Math.Max(0, invoice.Subtotal - refundAmount);
+                    invoice.TotalAmount = Math.Max(0, invoice.TotalAmount - refundAmount);
+                    invoice.PaidAmount = Math.Max(0, invoice.PaidAmount - cashRefund);
+                    if (cashRefund > 0)
+                    {
+                        invoice.Payments.Add(new SupplyPayment
+                        {
+                            Amount = -cashRefund,
+                            Method = "ReturnSettlement",
+                            Status = SupplyPaymentStatuses.Paid,
+                            ReferenceNumber = $"RET-{entity.Id.ToString()[..8].ToUpperInvariant()}",
+                            Note = $"رد قيمة مرتجع {entity.Quantity} × {item.Medicine.Name}",
+                            PaidAtUtc = DateTime.UtcNow
+                        });
+                    }
+
+                    var remaining = Math.Max(0, invoice.TotalAmount - invoice.PaidAmount);
+                    invoice.PaymentStatus = remaining == 0
+                        ? SupplyPaymentStatuses.Paid
+                        : invoice.PaidAmount > 0 ? SupplyPaymentStatuses.PartiallyPaid : SupplyPaymentStatuses.Unpaid;
+                    invoice.Status = remaining == 0
+                        ? SupplyInvoiceStatuses.Paid
+                        : invoice.PaidAmount > 0 ? SupplyInvoiceStatuses.PartiallyPaid : SupplyInvoiceStatuses.Issued;
+                    invoice.PaidAtUtc = remaining == 0 ? DateTime.UtcNow : null;
+                }
+
+                entity.Status = request.Status;
+                entity.ReviewNote = reviewNote;
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
         }
         else
         {
@@ -1222,6 +1317,8 @@ public sealed class SupplyChainService(
 
     private IQueryable<SupplyInvoice> InvoiceQuery() => db.SupplyInvoices
         .Include(x => x.Payments)
+        .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items).ThenInclude(x => x.Medicine)
+        .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items).ThenInclude(x => x.MedicineBatch)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile).ThenInclude(x => x.AppUser)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile).ThenInclude(x => x.AppUser);
 
@@ -1414,6 +1511,14 @@ public sealed class SupplyChainService(
             .Select(x => new SupplyPaymentDto(
                 x.Id, x.Amount, x.Method, x.Status,
                 x.ReferenceNumber, x.Note, x.PaidAtUtc))
+            .ToList(),
+        invoice.PharmacySupplyOrder.Items
+            .Select(x => new SupplyInvoiceItemDto(
+                x.Medicine.Name,
+                x.MedicineBatch == null ? null : x.MedicineBatch.BatchNumber,
+                x.ApprovedQuantity,
+                x.UnitPrice,
+                x.ApprovedQuantity * x.UnitPrice))
             .ToList());
 
     private static SupplyReturnDto MapReturn(SupplyReturn x, PharmacySupplyOrder order, PharmacySupplyOrderItem item) =>

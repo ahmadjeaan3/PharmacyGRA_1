@@ -132,7 +132,12 @@ public sealed record RepresentativeRouteDto(
     double DistanceMeters,
     double? DurationSeconds,
     IReadOnlyList<RepresentativeRoutePointDto> Path);
-public sealed record ConfirmDeliveryRequest(string QrToken, string? ProofNote);
+public sealed record ConfirmDeliveryRequest(
+    string QrToken,
+    string? ProofNote,
+    string PaymentChoice,
+    decimal? PaymentAmount,
+    string? PaymentMethod);
 
 public sealed record RepresentativeDto(
     Guid Id,
@@ -196,7 +201,15 @@ public sealed record SupplyInvoiceDto(
     DateTime DueAtUtc,
     DateTime? PaidAtUtc,
     string? WarehouseNote,
-    IReadOnlyList<SupplyPaymentDto> Payments);
+    IReadOnlyList<SupplyPaymentDto> Payments,
+    IReadOnlyList<SupplyInvoiceItemDto> Items);
+
+public sealed record SupplyInvoiceItemDto(
+    string MedicineName,
+    string? BatchNumber,
+    int Quantity,
+    decimal UnitPrice,
+    decimal LineTotal);
 
 public sealed record SupplyPaymentDto(
     Guid Id,
