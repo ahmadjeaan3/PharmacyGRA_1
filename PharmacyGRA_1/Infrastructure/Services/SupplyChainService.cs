@@ -1187,6 +1187,20 @@ public sealed class SupplyChainService(
                 if (item.MedicineBatchId is not Guid batchId)
                     throw new InvalidOperationException("لا يمكن إعادة الكمية لأن دفعة التوريد غير معروفة.");
 
+                // Reserve the state transition atomically.  The inventory and batch updates below
+                // use ExecuteUpdate, so saving the previously tracked return afterwards can make EF
+                // treat a perfectly valid settlement as a stale graph.  Keeping every settlement
+                // update set-based also makes a double click/retry harmless.
+                var returnRows = await db.SupplyReturns
+                    .Where(x => x.Id == entity.Id &&
+                                x.PharmacySupplyOrder.WarehouseProfileId == warehouse.Id &&
+                                x.Status == SupplyReturnStatuses.Collected)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, SupplyReturnStatuses.Completed)
+                        .SetProperty(x => x.ReviewNote, reviewNote), ct);
+                if (returnRows == 0)
+                    throw new InvalidOperationException("تمت معالجة المرتجع أو تغيّرت حالته. حدّث القائمة للتحقق من النتيجة الحالية.");
+
                 var inventoryRows = await db.InventoryItems
                     .Where(x => x.PharmacyProfileId == entity.PharmacySupplyOrder.PharmacyProfileId &&
                                 x.MedicineId == item.MedicineId && x.Quantity >= entity.Quantity)
@@ -1208,37 +1222,55 @@ public sealed class SupplyChainService(
                 {
                     var refundAmount = Math.Min(item.UnitPrice * entity.Quantity, invoice.TotalAmount);
                     var cashRefund = Math.Min(invoice.PaidAmount, refundAmount);
-                    invoice.Subtotal = Math.Max(0, invoice.Subtotal - refundAmount);
-                    invoice.TotalAmount = Math.Max(0, invoice.TotalAmount - refundAmount);
-                    invoice.PaidAmount = Math.Max(0, invoice.PaidAmount - cashRefund);
+                    var subtotal = Math.Max(0, invoice.Subtotal - refundAmount);
+                    var totalAmount = Math.Max(0, invoice.TotalAmount - refundAmount);
+                    var paidAmount = Math.Max(0, invoice.PaidAmount - cashRefund);
+                    var remaining = Math.Max(0, totalAmount - paidAmount);
+                    var paymentStatus = remaining == 0
+                        ? SupplyPaymentStatuses.Paid
+                        : paidAmount > 0 ? SupplyPaymentStatuses.PartiallyPaid : SupplyPaymentStatuses.Unpaid;
+                    var invoiceStatus = remaining == 0
+                        ? SupplyInvoiceStatuses.Paid
+                        : paidAmount > 0 ? SupplyInvoiceStatuses.PartiallyPaid : SupplyInvoiceStatuses.Issued;
+                    var paidAtUtc = remaining == 0 ? DateTime.UtcNow : (DateTime?)null;
+
+                    var invoiceRows = await db.SupplyInvoices
+                        .Where(x => x.Id == invoice.Id && x.Status != SupplyInvoiceStatuses.Cancelled)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(x => x.Subtotal, subtotal)
+                            .SetProperty(x => x.TotalAmount, totalAmount)
+                            .SetProperty(x => x.PaidAmount, paidAmount)
+                            .SetProperty(x => x.PaymentStatus, paymentStatus)
+                            .SetProperty(x => x.Status, invoiceStatus)
+                            .SetProperty(x => x.PaidAtUtc, paidAtUtc), ct);
+                    if (invoiceRows == 0)
+                        throw new InvalidOperationException("تغيّرت الفاتورة أثناء تسوية المرتجع. حدّث القائمة ثم أعد المحاولة.");
+
                     if (cashRefund > 0)
                     {
-                        invoice.Payments.Add(new SupplyPayment
+                        db.SupplyPayments.Add(new SupplyPayment
                         {
+                            SupplyInvoiceId = invoice.Id,
                             Amount = -cashRefund,
                             Method = "ReturnSettlement",
                             Status = SupplyPaymentStatuses.Paid,
                             ReferenceNumber = $"RET-{entity.Id.ToString()[..8].ToUpperInvariant()}",
                             Note = $"رد قيمة مرتجع {entity.Quantity} × {item.Medicine.Name}",
+                            RecordedByUserId = warehouseUserId,
                             PaidAtUtc = DateTime.UtcNow
                         });
                     }
-
-                    var remaining = Math.Max(0, invoice.TotalAmount - invoice.PaidAmount);
-                    invoice.PaymentStatus = remaining == 0
-                        ? SupplyPaymentStatuses.Paid
-                        : invoice.PaidAmount > 0 ? SupplyPaymentStatuses.PartiallyPaid : SupplyPaymentStatuses.Unpaid;
-                    invoice.Status = remaining == 0
-                        ? SupplyInvoiceStatuses.Paid
-                        : invoice.PaidAmount > 0 ? SupplyInvoiceStatuses.PartiallyPaid : SupplyInvoiceStatuses.Issued;
-                    invoice.PaidAtUtc = remaining == 0 ? DateTime.UtcNow : null;
                 }
 
-                entity.Status = request.Status;
-                entity.ReviewNote = reviewNote;
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
             });
+
+            // Keep the response DTO in sync without scheduling another tracked UPDATE when the
+            // notification service saves its new row using the same scoped DbContext.
+            entity.Status = SupplyReturnStatuses.Completed;
+            entity.ReviewNote = reviewNote;
+            db.Entry(entity).State = EntityState.Unchanged;
         }
         else
         {
