@@ -26,4 +26,5 @@ public class MedicineDonationOffer : BaseEntity
     public OrganizationProfile? TargetOrganizationProfile { get; set; }
     public DonationCampaign? DonationCampaign { get; set; }
     public PharmacyProfile? ReviewingPharmacyProfile { get; set; }
+    public MedicineDonationOfferImage? DonationImage { get; set; }
 }

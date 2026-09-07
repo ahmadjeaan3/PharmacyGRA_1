@@ -15,6 +15,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<OrganizationVerificationDocument> OrganizationVerificationDocuments => Set<OrganizationVerificationDocument>();
     public DbSet<DonationCampaign> DonationCampaigns => Set<DonationCampaign>();
     public DbSet<MedicineDonationOffer> MedicineDonationOffers => Set<MedicineDonationOffer>();
+    public DbSet<MedicineDonationOfferImage> MedicineDonationOfferImages => Set<MedicineDonationOfferImage>();
     public DbSet<MedicineAssistanceRequest> MedicineAssistanceRequests => Set<MedicineAssistanceRequest>();
     public DbSet<Medicine> Medicines => Set<Medicine>();
     public DbSet<MedicineAlias> MedicineAliases => Set<MedicineAlias>();
@@ -230,6 +231,19 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.HasIndex(x => new { x.TargetOrganizationProfileId, x.Status });
             entity.HasIndex(x => new { x.DonationCampaignId, x.Status });
             entity.HasIndex(x => new { x.ReviewingPharmacyProfileId, x.PharmacyReviewStatus });
+        });
+
+        builder.Entity<MedicineDonationOfferImage>(entity =>
+        {
+            entity.ToTable("MedicineDonationOfferImages");
+            entity.HasKey(x => x.MedicineDonationOfferId);
+            entity.Property(x => x.Data).HasColumnType("varbinary(max)").IsRequired();
+            entity.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.FileName).HasMaxLength(255).IsRequired();
+            entity.HasOne(x => x.MedicineDonationOffer)
+                .WithOne(x => x.DonationImage)
+                .HasForeignKey<MedicineDonationOfferImage>(x => x.MedicineDonationOfferId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<MedicineAssistanceRequest>(entity =>

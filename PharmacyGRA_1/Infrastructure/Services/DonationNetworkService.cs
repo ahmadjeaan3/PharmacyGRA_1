@@ -97,6 +97,12 @@ public class DonationNetworkService(
             PackageCount = request.PackageCount,
             ExpiryDateUtc = request.ExpiryDateUtc,
             IsSealed = request.IsSealed,
+            DonationImage = new MedicineDonationOfferImage
+            {
+                Data = request.ImageData,
+                ContentType = request.ImageContentType,
+                FileName = request.ImageFileName
+            },
             Notes = NormalizeOptionalText(request.Notes),
             Status = DonationOfferStatuses.PendingReview,
             PharmacyReviewStatus = DonationPharmacyReviewStatuses.Pending
@@ -483,6 +489,7 @@ public class DonationNetworkService(
             CampaignTitle = offer.DonationCampaign?.Title,
             ReviewingPharmacyId = offer.ReviewingPharmacyProfileId,
             ReviewingPharmacyName = offer.ReviewingPharmacyProfile?.PharmacyName ?? string.Empty,
+            DonationImageUrl = $"/api/donation-images/{offer.Id}",
             PackageCount = offer.PackageCount,
             ExpiryDateUtc = offer.ExpiryDateUtc,
             IsSealed = offer.IsSealed,

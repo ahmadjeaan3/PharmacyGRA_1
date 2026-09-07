@@ -15,6 +15,7 @@ public class OrganizationDonationOfferDto
     public string? CampaignTitle { get; set; }
     public Guid? ReviewingPharmacyId { get; set; }
     public string ReviewingPharmacyName { get; set; } = string.Empty;
+    public string DonationImageUrl { get; set; } = string.Empty;
     public string PharmacyReviewStatus { get; set; } = string.Empty;
     public string? PharmacyReviewNote { get; set; }
     public DateTime? PharmacyReceivedAtUtc { get; set; }

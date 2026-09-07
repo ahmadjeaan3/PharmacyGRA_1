@@ -822,6 +822,7 @@ public class OrganizationManagementService(
             CampaignTitle = offer.DonationCampaign?.Title,
             ReviewingPharmacyId = offer.ReviewingPharmacyProfileId,
             ReviewingPharmacyName = offer.ReviewingPharmacyProfile?.PharmacyName ?? string.Empty,
+            DonationImageUrl = $"/api/donation-images/{offer.Id}",
             PharmacyReviewStatus = offer.PharmacyReviewStatus,
             PharmacyReviewNote = offer.PharmacyReviewNote,
             PharmacyReceivedAtUtc = offer.PharmacyReceivedAtUtc,

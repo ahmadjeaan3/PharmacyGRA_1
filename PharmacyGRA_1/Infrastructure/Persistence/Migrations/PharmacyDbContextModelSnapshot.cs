@@ -1142,6 +1142,30 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("MedicineDonationOffers", (string)null);
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineDonationOfferImage", b =>
+                {
+                    b.Property<Guid>("MedicineDonationOfferId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.HasKey("MedicineDonationOfferId");
+
+                    b.ToTable("MedicineDonationOfferImages", (string)null);
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineRecall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2839,6 +2863,17 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("TargetOrganizationProfile");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineDonationOfferImage", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.MedicineDonationOffer", "MedicineDonationOffer")
+                        .WithOne("DonationImage")
+                        .HasForeignKey("PharmacyProjectGRA.Domain.Entities.MedicineDonationOfferImage", "MedicineDonationOfferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MedicineDonationOffer");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineRecall", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.MedicineBatch", "MedicineBatch")
@@ -3274,6 +3309,11 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("MedicineRequests");
 
                     b.Navigation("SuggestedAlternativeForRequests");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.MedicineDonationOffer", b =>
+                {
+                    b.Navigation("DonationImage");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.OrganizationProfile", b =>

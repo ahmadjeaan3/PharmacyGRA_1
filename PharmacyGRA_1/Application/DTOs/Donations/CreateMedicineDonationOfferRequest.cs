@@ -10,4 +10,7 @@ public class CreateMedicineDonationOfferRequest
     public DateTime? ExpiryDateUtc { get; set; }
     public bool IsSealed { get; set; }
     public string? Notes { get; set; }
+    public byte[] ImageData { get; set; } = [];
+    public string ImageContentType { get; set; } = string.Empty;
+    public string ImageFileName { get; set; } = string.Empty;
 }

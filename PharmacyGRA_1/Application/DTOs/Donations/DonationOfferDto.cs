@@ -14,6 +14,7 @@ public class DonationOfferDto
     public string? CampaignTitle { get; set; }
     public Guid? ReviewingPharmacyId { get; set; }
     public string ReviewingPharmacyName { get; set; } = string.Empty;
+    public string DonationImageUrl { get; set; } = string.Empty;
     public int PackageCount { get; set; }
     public DateTime? ExpiryDateUtc { get; set; }
     public bool IsSealed { get; set; }
