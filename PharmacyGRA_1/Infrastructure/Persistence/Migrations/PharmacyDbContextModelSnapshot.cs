@@ -2195,6 +2195,40 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.ToTable("SupplyInvoices");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyOrderItemBatchAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DeliveredQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("MedicineBatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PharmacySupplyOrderItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ReservedQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MedicineBatchId");
+
+                    b.HasIndex("PharmacySupplyOrderItemId", "MedicineBatchId")
+                        .IsUnique();
+
+                    b.ToTable("SupplyOrderItemBatchAllocations");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyPayment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2280,6 +2314,34 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.HasIndex("PharmacySupplyOrderItemId");
 
                     b.ToTable("SupplyReturns");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyReturnBatchAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SupplyOrderItemBatchAllocationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SupplyReturnId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplyOrderItemBatchAllocationId");
+
+                    b.HasIndex("SupplyReturnId", "SupplyOrderItemBatchAllocationId")
+                        .IsUnique();
+
+                    b.ToTable("SupplyReturnBatchAllocations");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.UserMedicalProfile", b =>
@@ -3035,6 +3097,25 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("PharmacySupplyOrder");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyOrderItemBatchAllocation", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.MedicineBatch", "MedicineBatch")
+                        .WithMany()
+                        .HasForeignKey("MedicineBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.PharmacySupplyOrderItem", "PharmacySupplyOrderItem")
+                        .WithMany("BatchAllocations")
+                        .HasForeignKey("PharmacySupplyOrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MedicineBatch");
+
+                    b.Navigation("PharmacySupplyOrderItem");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyPayment", b =>
                 {
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.SupplyInvoice", "SupplyInvoice")
@@ -3063,6 +3144,25 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("PharmacySupplyOrder");
 
                     b.Navigation("PharmacySupplyOrderItem");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyReturnBatchAllocation", b =>
+                {
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.SupplyOrderItemBatchAllocation", "SupplyOrderItemBatchAllocation")
+                        .WithMany("ReturnAllocations")
+                        .HasForeignKey("SupplyOrderItemBatchAllocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmacyProjectGRA.Domain.Entities.SupplyReturn", "SupplyReturn")
+                        .WithMany("BatchAllocations")
+                        .HasForeignKey("SupplyReturnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SupplyOrderItemBatchAllocation");
+
+                    b.Navigation("SupplyReturn");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.UserMedicalProfile", b =>
@@ -3211,6 +3311,11 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Navigation("Shipment");
                 });
 
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PharmacySupplyOrderItem", b =>
+                {
+                    b.Navigation("BatchAllocations");
+                });
+
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.PrescriptionOrder", b =>
                 {
                     b.Navigation("Items");
@@ -3226,6 +3331,16 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyInvoice", b =>
                 {
                     b.Navigation("Payments");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyOrderItemBatchAllocation", b =>
+                {
+                    b.Navigation("ReturnAllocations");
+                });
+
+            modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.SupplyReturn", b =>
+                {
+                    b.Navigation("BatchAllocations");
                 });
 
             modelBuilder.Entity("PharmacyProjectGRA.Domain.Entities.WarehouseProfile", b =>

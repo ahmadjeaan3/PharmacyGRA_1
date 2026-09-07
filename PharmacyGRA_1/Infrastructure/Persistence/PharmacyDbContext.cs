@@ -39,11 +39,13 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
     public DbSet<PharmacySupplyOrder> PharmacySupplyOrders => Set<PharmacySupplyOrder>();
     public DbSet<PharmacySupplyOrderItem> PharmacySupplyOrderItems => Set<PharmacySupplyOrderItem>();
+    public DbSet<SupplyOrderItemBatchAllocation> SupplyOrderItemBatchAllocations => Set<SupplyOrderItemBatchAllocation>();
     public DbSet<DeliveryShipment> DeliveryShipments => Set<DeliveryShipment>();
     public DbSet<DeliveryTrackingEvent> DeliveryTrackingEvents => Set<DeliveryTrackingEvent>();
     public DbSet<SupplyInvoice> SupplyInvoices => Set<SupplyInvoice>();
     public DbSet<SupplyPayment> SupplyPayments => Set<SupplyPayment>();
     public DbSet<SupplyReturn> SupplyReturns => Set<SupplyReturn>();
+    public DbSet<SupplyReturnBatchAllocation> SupplyReturnBatchAllocations => Set<SupplyReturnBatchAllocation>();
     public DbSet<MedicineRecall> MedicineRecalls => Set<MedicineRecall>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SosAlert> SosAlerts => Set<SosAlert>();
@@ -537,6 +539,16 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.HasOne(x => x.MedicineBatch).WithMany().HasForeignKey(x => x.MedicineBatchId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        builder.Entity<SupplyOrderItemBatchAllocation>(entity =>
+        {
+            entity.Property(x => x.UnitPrice).HasColumnType("decimal(18,2)");
+            entity.HasOne(x => x.PharmacySupplyOrderItem).WithMany(x => x.BatchAllocations)
+                .HasForeignKey(x => x.PharmacySupplyOrderItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.MedicineBatch).WithMany()
+                .HasForeignKey(x => x.MedicineBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.PharmacySupplyOrderItemId, x.MedicineBatchId }).IsUnique();
+        });
+
         builder.Entity<SupplyInvoice>(entity =>
         {
             entity.Property(x => x.InvoiceNumber).HasMaxLength(50);
@@ -596,6 +608,15 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.ReviewNote).HasMaxLength(1000);
             entity.HasOne(x => x.PharmacySupplyOrder).WithMany().HasForeignKey(x => x.PharmacySupplyOrderId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.PharmacySupplyOrderItem).WithMany().HasForeignKey(x => x.PharmacySupplyOrderItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<SupplyReturnBatchAllocation>(entity =>
+        {
+            entity.HasOne(x => x.SupplyReturn).WithMany(x => x.BatchAllocations)
+                .HasForeignKey(x => x.SupplyReturnId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.SupplyOrderItemBatchAllocation).WithMany(x => x.ReturnAllocations)
+                .HasForeignKey(x => x.SupplyOrderItemBatchAllocationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.SupplyReturnId, x.SupplyOrderItemBatchAllocationId }).IsUnique();
         });
 
         builder.Entity<MedicineRecall>(entity =>

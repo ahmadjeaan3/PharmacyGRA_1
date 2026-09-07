@@ -528,7 +528,7 @@ public class PharmacyManagementService(
 
     public async Task<IReadOnlyList<PharmacyRequestSummaryDto>> GetMyRequestsAsync(Guid userId, PharmacyRequestQueryRequest request, CancellationToken cancellationToken = default)
     {
-        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var query = context.MedicineRequests
             .AsNoTracking()
             .Include(x => x.User)
@@ -565,7 +565,7 @@ public class PharmacyManagementService(
 
     public async Task<PharmacyRequestDetailsDto> GetMyRequestByIdAsync(Guid userId, Guid requestId, CancellationToken cancellationToken = default)
     {
-        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var request = await context.MedicineRequests
             .AsNoTracking()
             .Include(x => x.User)
@@ -586,7 +586,7 @@ public class PharmacyManagementService(
 
     public async Task<PharmacyRequestDetailsDto> RespondToRequestAsync(Guid userId, Guid requestId, RespondToMedicineRequestRequest request, CancellationToken cancellationToken = default)
     {
-        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var medicineRequest = await context.MedicineRequests
             .Include(x => x.User)
             .Include(x => x.Medicine)
@@ -646,7 +646,7 @@ public class PharmacyManagementService(
         Guid requestId,
         CancellationToken cancellationToken = default)
     {
-        var pharmacy = await GetTrackedPharmacyAsync(userId, cancellationToken);
+        var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var medicineRequest = await context.MedicineRequests
             .Include(x => x.User)
             .Include(x => x.Medicine)
@@ -843,6 +843,16 @@ public class PharmacyManagementService(
             .Include(x => x.WorkingHours)
             .Include(x => x.MedicineRequests)
             .Include(x => x.LicenseVerifications)
+            .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
+            ?? throw new KeyNotFoundException("Pharmacy profile was not found for the current user.");
+    }
+
+    private async Task<PharmacyProfile> GetPharmacyReferenceAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        return await context.PharmacyProfiles
+            .AsNoTracking()
             .FirstOrDefaultAsync(x => x.AppUserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Pharmacy profile was not found for the current user.");
     }

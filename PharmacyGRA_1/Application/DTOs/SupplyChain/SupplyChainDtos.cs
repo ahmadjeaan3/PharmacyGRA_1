@@ -66,6 +66,16 @@ public sealed record CreateSupplyOrderRequest(
     IReadOnlyList<CreateSupplyOrderItemRequest> Items,
     string? Note);
 
+public sealed record SupplyOrderBatchAllocationDto(
+    Guid Id,
+    Guid MedicineBatchId,
+    string BatchNumber,
+    int ReservedQuantity,
+    int DeliveredQuantity,
+    decimal UnitPrice,
+    DateTime ExpiryDateUtc,
+    string? StorageLocation);
+
 public sealed record SupplyOrderItemDto(
     Guid Id,
     Guid MedicineId,
@@ -74,7 +84,8 @@ public sealed record SupplyOrderItemDto(
     int RequestedQuantity,
     int ApprovedQuantity,
     int DeliveredQuantity,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    IReadOnlyList<SupplyOrderBatchAllocationDto> BatchAllocations);
 
 public sealed record ShipmentDto(
     Guid Id,

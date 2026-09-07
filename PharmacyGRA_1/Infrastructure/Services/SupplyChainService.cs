@@ -24,9 +24,24 @@ public sealed class SupplyChainService(
     {
         var warehouse = await WarehouseAsync(userId, ct);
         var now = DateTime.UtcNow;
-        var batches = await db.MedicineBatches.AsNoTracking()
-            .Include(x => x.Medicine)
+        var batchStats = await db.MedicineBatches.AsNoTracking()
             .Where(x => x.WarehouseProfileId == warehouse.Id)
+            .GroupBy(_ => 1)
+            .Select(group => new
+            {
+                ActiveBatches = group.Count(x => x.IsActive && x.ExpiryDateUtc > now),
+                LowStockBatches = group.Count(x => x.IsActive && x.QuantityAvailable - x.QuantityReserved <= 10),
+                ExpiringBatches = group.Count(x => x.IsActive && x.ExpiryDateUtc <= now.AddDays(90)),
+                InventoryValue = group.Where(x => x.IsActive)
+                    .Sum(x => (decimal?)(x.QuantityAvailable * x.PurchasePrice)) ?? 0m
+            })
+            .SingleOrDefaultAsync(ct);
+        var alertBatches = await db.MedicineBatches.AsNoTracking()
+            .Include(x => x.Medicine)
+            .Where(x => x.WarehouseProfileId == warehouse.Id && x.IsActive &&
+                        (x.QuantityAvailable - x.QuantityReserved <= 10 || x.ExpiryDateUtc <= now.AddDays(90)))
+            .OrderBy(x => x.ExpiryDateUtc)
+            .Take(10)
             .ToListAsync(ct);
         var orders = await OrderQuery().Where(x => x.WarehouseProfileId == warehouse.Id)
             .OrderByDescending(x => x.CreatedAtUtc).Take(8).ToListAsync(ct);
@@ -42,15 +57,14 @@ public sealed class SupplyChainService(
             x.Status != ShipmentStatuses.Returned, ct);
 
         return new SupplyDashboardDto(
-            batches.Count(x => x.IsActive && x.ExpiryDateUtc > now),
-            batches.Count(x => x.IsActive && x.QuantityAvailable - x.QuantityReserved <= 10),
-            batches.Count(x => x.IsActive && x.ExpiryDateUtc <= now.AddDays(90)),
+            batchStats?.ActiveBatches ?? 0,
+            batchStats?.LowStockBatches ?? 0,
+            batchStats?.ExpiringBatches ?? 0,
             pendingOrders,
             activeDeliveries,
-            batches.Where(x => x.IsActive).Sum(x => x.QuantityAvailable * x.PurchasePrice),
+            batchStats?.InventoryValue ?? 0m,
             orders.Select(MapOrder).ToList(),
-            batches.Where(x => x.QuantityAvailable - x.QuantityReserved <= 10 || x.ExpiryDateUtc <= now.AddDays(90))
-                .OrderBy(x => x.ExpiryDateUtc).Take(10).Select(MapBatch).ToList());
+            alertBatches.Select(MapBatch).ToList());
     }
 
     public async Task<IReadOnlyList<MedicineBatchDto>> GetWarehouseBatchesAsync(Guid userId, string? query, CancellationToken ct)
@@ -65,7 +79,8 @@ public sealed class SupplyChainService(
             source = source.Where(x => x.Medicine.Name.Contains(term) ||
                 (normalizedName.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedName)) ||
                 (normalizedName.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedName))) ||
-                x.BatchNumber.Contains(term));
+                x.BatchNumber.Contains(term) ||
+                (x.StorageLocation != null && x.StorageLocation.Contains(term)));
         }
         return (await source.OrderBy(x => x.ExpiryDateUtc).ToListAsync(ct)).Select(MapBatch).ToList();
     }
@@ -80,7 +95,8 @@ public sealed class SupplyChainService(
         {
             var term = query.Trim();
             source = source.Where(x => x.WarehouseProfile.WarehouseName.Contains(term) ||
-                x.Medicine.Name.Contains(term) || x.BatchNumber.Contains(term));
+                x.Medicine.Name.Contains(term) || x.BatchNumber.Contains(term) ||
+                (x.StorageLocation != null && x.StorageLocation.Contains(term)));
         }
         var items = await source.OrderBy(x => x.WarehouseProfile.WarehouseName)
             .ThenBy(x => x.ExpiryDateUtc).Take(1000).ToListAsync(ct);
@@ -93,6 +109,10 @@ public sealed class SupplyChainService(
         var warehouse = await WarehouseAsync(userId, ct);
         if (request.QuantityAvailable < 0 || request.WholesalePrice < 0 || request.ExpiryDateUtc <= DateTime.UtcNow.Date)
             throw new InvalidOperationException("Batch quantity, price, or expiry date is invalid.");
+        if (string.IsNullOrWhiteSpace(request.StorageLocation))
+            throw new InvalidOperationException("موقع تخزين الدفعة مطلوب.");
+        if (request.StorageLocation.Trim().Length > 100)
+            throw new InvalidOperationException("يجب ألا يتجاوز موقع تخزين الدفعة 100 حرف.");
         if (!await db.Medicines.AnyAsync(x => x.Id == request.MedicineId, ct))
             throw new KeyNotFoundException("Medicine was not found.");
 
@@ -118,7 +138,7 @@ public sealed class SupplyChainService(
         batch.WholesalePrice = request.WholesalePrice;
         batch.ProductionDateUtc = request.ProductionDateUtc;
         batch.ExpiryDateUtc = request.ExpiryDateUtc.Date;
-        batch.StorageLocation = request.StorageLocation?.Trim();
+        batch.StorageLocation = request.StorageLocation.Trim();
         batch.IsActive = true;
         await db.SaveChangesAsync(ct);
         await db.Entry(batch).Reference(x => x.Medicine).LoadAsync(ct);
@@ -199,6 +219,13 @@ public sealed class SupplyChainService(
             foreach (var requested in request.Items)
             {
                 var remaining = requested.Quantity;
+                var orderItem = new PharmacySupplyOrderItem
+                {
+                    MedicineId = requested.MedicineId,
+                    RequestedQuantity = requested.Quantity,
+                    ApprovedQuantity = requested.Quantity
+                };
+                decimal lineTotal = 0;
                 var batches = await db.MedicineBatches.Include(x => x.Medicine)
                     .Where(x => x.WarehouseProfileId == warehouse.Id && x.MedicineId == requested.MedicineId &&
                                 x.IsActive && x.ExpiryDateUtc > DateTime.UtcNow && x.QuantityAvailable > x.QuantityReserved)
@@ -208,21 +235,22 @@ public sealed class SupplyChainService(
                     var reserved = Math.Min(remaining, batch.QuantityAvailable - batch.QuantityReserved);
                     if (reserved <= 0) continue;
                     batch.QuantityReserved += reserved;
-                    order.Items.Add(new PharmacySupplyOrderItem
+                    orderItem.BatchAllocations.Add(new SupplyOrderItemBatchAllocation
                     {
-                        MedicineId = requested.MedicineId,
                         MedicineBatchId = batch.Id,
-                        RequestedQuantity = reserved,
-                        ApprovedQuantity = reserved,
+                        ReservedQuantity = reserved,
                         UnitPrice = batch.WholesalePrice
                     });
+                    lineTotal += reserved * batch.WholesalePrice;
                     remaining -= reserved;
                     if (remaining == 0) break;
                 }
                 if (remaining > 0)
                     throw new InvalidOperationException($"Insufficient warehouse stock for medicine {requested.MedicineId}.");
+                orderItem.UnitPrice = Math.Round(lineTotal / requested.Quantity, 2);
+                order.Items.Add(orderItem);
             }
-            order.Subtotal = order.Items.Sum(x => x.ApprovedQuantity * x.UnitPrice);
+            order.Subtotal = order.Items.Sum(x => x.BatchAllocations.Sum(a => a.ReservedQuantity * a.UnitPrice));
             order.DeliveryFee = warehouse.DeliveryFee;
             order.TotalAmount = order.Subtotal + order.DeliveryFee;
             if (order.TotalAmount < warehouse.MinimumOrderAmount)
@@ -309,11 +337,11 @@ public sealed class SupplyChainService(
             }
             if (request.Status is SupplyOrderStatuses.Rejected or SupplyOrderStatuses.Cancelled)
             {
-                foreach (var item in order.Items.Where(x => x.MedicineBatchId is not null))
+                foreach (var allocation in order.Items.SelectMany(x => x.BatchAllocations))
                 {
-                    var quantity = item.ApprovedQuantity;
+                    var quantity = allocation.ReservedQuantity;
                     await db.MedicineBatches
-                        .Where(x => x.Id == item.MedicineBatchId)
+                        .Where(x => x.Id == allocation.MedicineBatchId)
                         .ExecuteUpdateAsync(setters => setters.SetProperty(
                             x => x.QuantityReserved,
                             x => x.QuantityReserved >= quantity
@@ -996,42 +1024,57 @@ public sealed class SupplyChainService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         foreach (var item in order.Items)
         {
-            var batch = item.MedicineBatch ?? throw new InvalidOperationException("Order batch is missing.");
-            var quantity = item.ApprovedQuantity;
-            var batchRows = await db.MedicineBatches
-                .Where(x => x.Id == batch.Id &&
-                            x.QuantityReserved >= quantity &&
-                            x.QuantityAvailable >= quantity)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.QuantityReserved, x => x.QuantityReserved - quantity)
-                    .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable - quantity), ct);
-            if (batchRows == 0)
-                throw new InvalidOperationException("Reserved batch quantity is inconsistent.");
+            if (item.BatchAllocations.Count == 0)
+                throw new InvalidOperationException("Order batch allocations are missing.");
+
+            foreach (var allocation in item.BatchAllocations)
+            {
+                var quantity = allocation.ReservedQuantity;
+                var batchRows = await db.MedicineBatches
+                    .Where(x => x.Id == allocation.MedicineBatchId &&
+                                x.QuantityReserved >= quantity &&
+                                x.QuantityAvailable >= quantity)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.QuantityReserved, x => x.QuantityReserved - quantity)
+                        .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable - quantity), ct);
+                if (batchRows == 0)
+                    throw new InvalidOperationException("Reserved batch quantity is inconsistent.");
+
+                var allocationRows = await db.SupplyOrderItemBatchAllocations
+                    .Where(x => x.Id == allocation.Id && x.ReservedQuantity == quantity)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.DeliveredQuantity, quantity)
+                        .SetProperty(x => x.ReservedQuantity, 0), ct);
+                if (allocationRows == 0)
+                    throw new InvalidOperationException("تغيّر تخصيص إحدى الدفعات أثناء التسليم.");
+            }
 
             var itemRows = await db.PharmacySupplyOrderItems
                 .Where(x => x.Id == item.Id && x.PharmacySupplyOrderId == order.Id)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.DeliveredQuantity, quantity), ct);
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.DeliveredQuantity, item.ApprovedQuantity), ct);
             if (itemRows == 0)
                 throw new InvalidOperationException("تعذر تحديث بند من بنود الطلب.");
 
+            var nearestExpiry = item.BatchAllocations.Min(x => x.MedicineBatch.ExpiryDateUtc);
             var inventory = await db.InventoryItems.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.PharmacyProfileId == pharmacy.Id && x.MedicineId == item.MedicineId, ct);
             if (inventory is null)
             {
                 db.InventoryItems.Add(new InventoryItem
                 {
-                    PharmacyProfileId = pharmacy.Id, MedicineId = item.MedicineId, Quantity = quantity,
-                    UnitPrice = item.UnitPrice, ExpiryDateUtc = batch.ExpiryDateUtc, LastRestockedAtUtc = now
+                    PharmacyProfileId = pharmacy.Id, MedicineId = item.MedicineId, Quantity = item.ApprovedQuantity,
+                    UnitPrice = item.UnitPrice,
+                    ExpiryDateUtc = nearestExpiry, LastRestockedAtUtc = now
                 });
             }
             else
             {
                 await db.InventoryItems.Where(x => x.Id == inventory.Id)
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(x => x.Quantity, x => x.Quantity + quantity)
+                        .SetProperty(x => x.Quantity, x => x.Quantity + item.ApprovedQuantity)
                         .SetProperty(x => x.ExpiryDateUtc, x =>
-                            x.ExpiryDateUtc == null || batch.ExpiryDateUtc < x.ExpiryDateUtc
-                                ? batch.ExpiryDateUtc
+                            x.ExpiryDateUtc == null || nearestExpiry < x.ExpiryDateUtc
+                                ? nearestExpiry
                                 : x.ExpiryDateUtc)
                         .SetProperty(x => x.LastRestockedAtUtc, now), ct);
             }
@@ -1125,6 +1168,26 @@ public sealed class SupplyChainService(
         if (pharmacyStock < request.Quantity)
             throw new InvalidOperationException("مخزون الصيدلية الحالي لا يكفي لإرجاع هذه الكمية.");
         var entity = new SupplyReturn { PharmacySupplyOrderId = order.Id, PharmacySupplyOrderItemId = item.Id, Quantity = request.Quantity, Reason = reason };
+        var remainingReturnQuantity = request.Quantity;
+        foreach (var allocation in item.BatchAllocations.OrderBy(x => x.MedicineBatch.ExpiryDateUtc))
+        {
+            var alreadyAllocated = await db.SupplyReturnBatchAllocations
+                .Where(x => x.SupplyOrderItemBatchAllocationId == allocation.Id &&
+                            x.SupplyReturn.Status != SupplyReturnStatuses.Rejected)
+                .SumAsync(x => (int?)x.Quantity, ct) ?? 0;
+            var available = Math.Max(0, allocation.DeliveredQuantity - alreadyAllocated);
+            var quantity = Math.Min(remainingReturnQuantity, available);
+            if (quantity <= 0) continue;
+            entity.BatchAllocations.Add(new SupplyReturnBatchAllocation
+            {
+                SupplyOrderItemBatchAllocationId = allocation.Id,
+                Quantity = quantity
+            });
+            remainingReturnQuantity -= quantity;
+            if (remainingReturnQuantity == 0) break;
+        }
+        if (remainingReturnQuantity > 0)
+            throw new InvalidOperationException("لا يوجد توزيع دفعات مستلمة يغطي كمية المرتجع المطلوبة.");
         db.SupplyReturns.Add(entity);
         await db.SaveChangesAsync(ct);
         try
@@ -1145,7 +1208,9 @@ public sealed class SupplyChainService(
         var source = db.SupplyReturns.AsNoTracking()
             .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile)
             .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile)
-            .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine).AsQueryable();
+            .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine)
+            .Include(x => x.BatchAllocations).ThenInclude(x => x.SupplyOrderItemBatchAllocation).ThenInclude(x => x.MedicineBatch)
+            .AsQueryable();
         source = role == ApplicationRoles.Warehouse
             ? source.Where(x => x.PharmacySupplyOrder.WarehouseProfile.AppUserId == userId)
             : role == ApplicationRoles.Pharmacy
@@ -1162,6 +1227,7 @@ public sealed class SupplyChainService(
             .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile)
             .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Invoice).ThenInclude(x => x!.Payments)
             .Include(x => x.PharmacySupplyOrderItem).ThenInclude(x => x.Medicine)
+            .Include(x => x.BatchAllocations).ThenInclude(x => x.SupplyOrderItemBatchAllocation).ThenInclude(x => x.MedicineBatch)
             .SingleOrDefaultAsync(x => x.Id == returnId && x.PharmacySupplyOrder.WarehouseProfileId == warehouse.Id, ct)
             ?? throw new KeyNotFoundException("Return was not found.");
         var allowedNextStatuses = entity.Status switch
@@ -1184,8 +1250,8 @@ public sealed class SupplyChainService(
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
                 var item = entity.PharmacySupplyOrderItem;
-                if (item.MedicineBatchId is not Guid batchId)
-                    throw new InvalidOperationException("لا يمكن إعادة الكمية لأن دفعة التوريد غير معروفة.");
+                if (entity.BatchAllocations.Count == 0)
+                    throw new InvalidOperationException("لا يمكن إعادة الكمية لأن توزيع دفعات التوريد غير معروف.");
 
                 // Reserve the state transition atomically.  The inventory and batch updates below
                 // use ExecuteUpdate, so saving the previously tracked return afterwards can make EF
@@ -1210,12 +1276,17 @@ public sealed class SupplyChainService(
                 if (inventoryRows == 0)
                     throw new InvalidOperationException("مخزون الصيدلية لم يعد يحتوي الكمية المطلوبة لإكمال المرتجع.");
 
-                var batchRows = await db.MedicineBatches
-                    .Where(x => x.Id == batchId && x.WarehouseProfileId == warehouse.Id)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable + entity.Quantity), ct);
-                if (batchRows == 0)
-                    throw new InvalidOperationException("تعذر العثور على دفعة المستودع المرتبطة بالمرتجع.");
+                foreach (var returnAllocation in entity.BatchAllocations)
+                {
+                    var batchId = returnAllocation.SupplyOrderItemBatchAllocation.MedicineBatchId;
+                    var quantity = returnAllocation.Quantity;
+                    var batchRows = await db.MedicineBatches
+                        .Where(x => x.Id == batchId && x.WarehouseProfileId == warehouse.Id)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(x => x.QuantityAvailable, x => x.QuantityAvailable + quantity), ct);
+                    if (batchRows == 0)
+                        throw new InvalidOperationException("تعذر العثور على إحدى دفعات المستودع المرتبطة بالمرتجع.");
+                }
 
                 var invoice = entity.PharmacySupplyOrder.Invoice;
                 if (invoice is not null && invoice.Status != SupplyInvoiceStatuses.Cancelled)
@@ -1292,8 +1363,10 @@ public sealed class SupplyChainService(
         batch.IsActive = false;
         var recall = new MedicineRecall { WarehouseProfileId = warehouse.Id, MedicineBatchId = batch.Id, Reason = request.Reason.Trim(), Severity = request.Severity.Trim() };
         db.MedicineRecalls.Add(recall);
-        var pharmacyUsers = await db.PharmacySupplyOrderItems.Where(x => x.MedicineBatchId == batch.Id && x.DeliveredQuantity > 0)
-            .Select(x => x.PharmacySupplyOrder.PharmacyProfile.AppUserId).Distinct().ToListAsync(ct);
+        var pharmacyUsers = await db.SupplyOrderItemBatchAllocations
+            .Where(x => x.MedicineBatchId == batch.Id && x.DeliveredQuantity > 0)
+            .Select(x => x.PharmacySupplyOrderItem.PharmacySupplyOrder.PharmacyProfile.AppUserId)
+            .Distinct().ToListAsync(ct);
         await db.SaveChangesAsync(ct);
         foreach (var pharmacyUser in pharmacyUsers)
             await notifications.CreateAsync(pharmacyUser, "MedicineRecall", "تنبيه استدعاء دفعة دوائية",
@@ -1309,9 +1382,10 @@ public sealed class SupplyChainService(
         else if (role == ApplicationRoles.Pharmacy)
         {
             var pharmacy = await PharmacyAsync(userId, ct);
-            var deliveredBatchIds = db.PharmacySupplyOrderItems
-                .Where(x => x.PharmacySupplyOrder.PharmacyProfileId == pharmacy.Id && x.DeliveredQuantity > 0 && x.MedicineBatchId != null)
-                .Select(x => x.MedicineBatchId!.Value);
+            var deliveredBatchIds = db.SupplyOrderItemBatchAllocations
+                .Where(x => x.PharmacySupplyOrderItem.PharmacySupplyOrder.PharmacyProfileId == pharmacy.Id &&
+                            x.DeliveredQuantity > 0)
+                .Select(x => x.MedicineBatchId);
             source = source.Where(x => deliveredBatchIds.Contains(x.MedicineBatchId));
         }
         else if (role != ApplicationRoles.Admin) throw new UnauthorizedAccessException();
@@ -1343,6 +1417,7 @@ public sealed class SupplyChainService(
         .Include(x => x.WarehouseProfile).ThenInclude(x => x.AppUser)
         .Include(x => x.Items).ThenInclude(x => x.Medicine)
         .Include(x => x.Items).ThenInclude(x => x.MedicineBatch)
+        .Include(x => x.Items).ThenInclude(x => x.BatchAllocations).ThenInclude(x => x.MedicineBatch)
         .Include(x => x.Shipment).ThenInclude(x => x!.RepresentativeProfile).ThenInclude(x => x!.AppUser)
         .Include(x => x.Shipment).ThenInclude(x => x!.TrackingEvents)
         .Include(x => x.Invoice).ThenInclude(x => x!.Payments);
@@ -1351,6 +1426,7 @@ public sealed class SupplyChainService(
         .Include(x => x.Payments)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items).ThenInclude(x => x.Medicine)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items).ThenInclude(x => x.MedicineBatch)
+        .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.Items).ThenInclude(x => x.BatchAllocations).ThenInclude(x => x.MedicineBatch)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.PharmacyProfile).ThenInclude(x => x.AppUser)
         .Include(x => x.PharmacySupplyOrder).ThenInclude(x => x.WarehouseProfile).ThenInclude(x => x.AppUser);
 
@@ -1398,8 +1474,10 @@ public sealed class SupplyChainService(
 
     private static void ReleaseReservations(PharmacySupplyOrder order)
     {
-        foreach (var item in order.Items.Where(x => x.MedicineBatch is not null))
-            item.MedicineBatch!.QuantityReserved = Math.Max(0, item.MedicineBatch.QuantityReserved - item.ApprovedQuantity);
+        foreach (var allocation in order.Items.SelectMany(x => x.BatchAllocations))
+            allocation.MedicineBatch.QuantityReserved = Math.Max(
+                0,
+                allocation.MedicineBatch.QuantityReserved - allocation.ReservedQuantity);
     }
 
     private static MedicineBatchDto MapBatch(MedicineBatch x)
@@ -1416,8 +1494,26 @@ public sealed class SupplyChainService(
         x.PharmacyProfile.AppUser.PhoneNumber, x.PharmacyProfile.City, x.PharmacyProfile.Area,
         x.PharmacyProfile.Address, x.PharmacyProfile.Latitude, x.PharmacyProfile.Longitude,
         x.Subtotal, x.DeliveryFee, x.TotalAmount, x.CreatedAtUtc,
-        x.Items.Select(i => new SupplyOrderItemDto(i.Id, i.MedicineId, i.Medicine.Name, i.MedicineBatch?.BatchNumber,
-            i.RequestedQuantity, i.ApprovedQuantity, i.DeliveredQuantity, i.UnitPrice)).ToList(),
+        x.Items.Select(i => new SupplyOrderItemDto(
+            i.Id,
+            i.MedicineId,
+            i.Medicine.Name,
+            i.BatchAllocations.Count == 0
+                ? i.MedicineBatch?.BatchNumber
+                : string.Join("، ", i.BatchAllocations.Select(a => a.MedicineBatch.BatchNumber)),
+            i.RequestedQuantity,
+            i.ApprovedQuantity,
+            i.DeliveredQuantity,
+            i.UnitPrice,
+            i.BatchAllocations.Select(a => new SupplyOrderBatchAllocationDto(
+                a.Id,
+                a.MedicineBatchId,
+                a.MedicineBatch.BatchNumber,
+                a.ReservedQuantity,
+                a.DeliveredQuantity,
+                a.UnitPrice,
+                a.MedicineBatch.ExpiryDateUtc,
+                a.MedicineBatch.StorageLocation)).ToList())).ToList(),
         x.Shipment is null ? null : new ShipmentDto(x.Shipment.Id, x.Shipment.ShipmentCode, x.Shipment.Status,
             x.Shipment.RepresentativeProfileId, x.Shipment.RepresentativeProfile?.AppUser.FullName, x.Shipment.PickupQrToken,
             x.Shipment.DispatchedAtUtc, x.Shipment.DeliveredAtUtc,
@@ -1547,7 +1643,9 @@ public sealed class SupplyChainService(
         invoice.PharmacySupplyOrder.Items
             .Select(x => new SupplyInvoiceItemDto(
                 x.Medicine.Name,
-                x.MedicineBatch == null ? null : x.MedicineBatch.BatchNumber,
+                x.BatchAllocations.Count == 0
+                    ? x.MedicineBatch == null ? null : x.MedicineBatch.BatchNumber
+                    : string.Join("، ", x.BatchAllocations.Select(a => a.MedicineBatch.BatchNumber)),
                 x.ApprovedQuantity,
                 x.UnitPrice,
                 x.ApprovedQuantity * x.UnitPrice))

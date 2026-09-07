@@ -128,6 +128,19 @@ public class PharmacySupplyOrderItem : BaseEntity
     public PharmacySupplyOrder PharmacySupplyOrder { get; set; } = null!;
     public Medicine Medicine { get; set; } = null!;
     public MedicineBatch? MedicineBatch { get; set; }
+    public ICollection<SupplyOrderItemBatchAllocation> BatchAllocations { get; set; } = [];
+}
+
+public class SupplyOrderItemBatchAllocation : BaseEntity
+{
+    public Guid PharmacySupplyOrderItemId { get; set; }
+    public Guid MedicineBatchId { get; set; }
+    public int ReservedQuantity { get; set; }
+    public int DeliveredQuantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public PharmacySupplyOrderItem PharmacySupplyOrderItem { get; set; } = null!;
+    public MedicineBatch MedicineBatch { get; set; } = null!;
+    public ICollection<SupplyReturnBatchAllocation> ReturnAllocations { get; set; } = [];
 }
 
 public class DeliveryShipment : BaseEntity
@@ -167,6 +180,16 @@ public class SupplyReturn : BaseEntity
     public string? ReviewNote { get; set; }
     public PharmacySupplyOrder PharmacySupplyOrder { get; set; } = null!;
     public PharmacySupplyOrderItem PharmacySupplyOrderItem { get; set; } = null!;
+    public ICollection<SupplyReturnBatchAllocation> BatchAllocations { get; set; } = [];
+}
+
+public class SupplyReturnBatchAllocation : BaseEntity
+{
+    public Guid SupplyReturnId { get; set; }
+    public Guid SupplyOrderItemBatchAllocationId { get; set; }
+    public int Quantity { get; set; }
+    public SupplyReturn SupplyReturn { get; set; } = null!;
+    public SupplyOrderItemBatchAllocation SupplyOrderItemBatchAllocation { get; set; } = null!;
 }
 
 public class MedicineRecall : BaseEntity
