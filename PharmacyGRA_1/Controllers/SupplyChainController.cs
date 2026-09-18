@@ -12,6 +12,10 @@ namespace PharmacyProjectGRA.Api.Controllers;
 [Authorize]
 public sealed class SupplyChainController(ISupplyChainService service) : ControllerBase
 {
+    [HttpGet("admin/overview"), Authorize(Roles = ApplicationRoles.Admin)]
+    public Task<IActionResult> AdminOverview(CancellationToken ct) =>
+        Run(() => service.GetAdminOversightAsync(ct));
+
     [HttpGet("warehouse/dashboard"), Authorize(Roles = ApplicationRoles.Warehouse)]
     public Task<IActionResult> Dashboard(CancellationToken ct) => Run(() => service.GetWarehouseDashboardAsync(UserId(), ct));
 
@@ -37,7 +41,7 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
     [HttpPost("orders"), Authorize(Roles = ApplicationRoles.Pharmacy)]
     public Task<IActionResult> CreateOrder([FromBody] CreateSupplyOrderRequest request, CancellationToken ct) => Run(() => service.CreateOrderAsync(UserId(), request, ct));
 
-    [HttpGet("orders"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse},{ApplicationRoles.Representative},{ApplicationRoles.Admin}")]
+    [HttpGet("orders"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse},{ApplicationRoles.Representative}")]
     public Task<IActionResult> Orders(CancellationToken ct) => Run(() => service.GetMyOrdersAsync(UserId(), Role(), ct));
 
     [HttpPut("warehouse/orders/{id:guid}/status"), Authorize(Roles = ApplicationRoles.Warehouse)]
@@ -60,11 +64,11 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
     public Task<IActionResult> UpdateRepresentative(Guid id, [FromBody] UpdateRepresentativeRequest request, CancellationToken ct) =>
         Run(() => service.UpdateRepresentativeAsync(UserId(), id, request, ct));
 
-    [HttpGet("invoices"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse},{ApplicationRoles.Admin}")]
+    [HttpGet("invoices"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse}")]
     public Task<IActionResult> Invoices([FromQuery] string? status, CancellationToken ct) =>
         Run(() => service.GetInvoicesAsync(UserId(), Role(), status, ct));
 
-    [HttpGet("invoices/{id:guid}"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse},{ApplicationRoles.Admin}")]
+    [HttpGet("invoices/{id:guid}"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse}")]
     public Task<IActionResult> Invoice(Guid id, CancellationToken ct) =>
         Run(() => service.GetInvoiceAsync(UserId(), Role(), id, ct));
 
@@ -89,7 +93,7 @@ public sealed class SupplyChainController(ISupplyChainService service) : Control
     [HttpPost("pharmacy/orders/{id:guid}/returns"), Authorize(Roles = ApplicationRoles.Pharmacy)]
     public Task<IActionResult> CreateReturn(Guid id, [FromBody] CreateSupplyReturnRequest request, CancellationToken ct) => Run(() => service.CreateReturnAsync(UserId(), id, request, ct));
 
-    [HttpGet("returns"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse},{ApplicationRoles.Admin}")]
+    [HttpGet("returns"), Authorize(Roles = $"{ApplicationRoles.Pharmacy},{ApplicationRoles.Warehouse}")]
     public Task<IActionResult> Returns(CancellationToken ct) => Run(() => service.GetReturnsAsync(UserId(), Role(), ct));
 
     [HttpPut("warehouse/returns/{id:guid}"), Authorize(Roles = ApplicationRoles.Warehouse)]

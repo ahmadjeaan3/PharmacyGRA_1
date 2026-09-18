@@ -10,6 +10,26 @@ public sealed record SupplyDashboardDto(
     IReadOnlyList<SupplyOrderDto> RecentOrders,
     IReadOnlyList<MedicineBatchDto> Alerts);
 
+// Privacy-safe, platform-wide indicators for administrators. This DTO deliberately
+// excludes party names, invoice amounts, payment references, return reasons and notes.
+public sealed record AdminSupplyOversightDto(
+    int ActiveWarehouses,
+    int ActivePharmacies,
+    int OrdersLast30Days,
+    int PendingOrders,
+    int ActiveShipments,
+    int DeliveredLast30Days,
+    int FailedShipmentsLast30Days,
+    int UnpaidInvoices,
+    int OverdueInvoices,
+    int OpenReturns,
+    int CompletedReturnsLast30Days,
+    int ActiveRecalls,
+    int LowStockBatches,
+    int ExpiringBatches,
+    decimal DeliverySuccessRate,
+    decimal ReturnRate);
+
 public sealed record MedicineBatchDto(
     Guid Id,
     Guid MedicineId,

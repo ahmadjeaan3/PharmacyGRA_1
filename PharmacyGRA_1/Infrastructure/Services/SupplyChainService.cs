@@ -20,6 +20,70 @@ public sealed class SupplyChainService(
     IRoutingService routingService,
     Microsoft.Extensions.Logging.ILogger<SupplyChainService> logger) : ISupplyChainService
 {
+    public async Task<AdminSupplyOversightDto> GetAdminOversightAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var since = now.AddDays(-30);
+        var expiringBefore = now.AddDays(90);
+
+        var activeWarehouses = await db.WarehouseProfiles.AsNoTracking()
+            .CountAsync(x => x.IsApproved && x.AppUser.IsActive, ct);
+        var activePharmacies = await db.PharmacyProfiles.AsNoTracking()
+            .CountAsync(x => x.IsApproved && x.AppUser.IsActive, ct);
+        var ordersLast30Days = await db.PharmacySupplyOrders.AsNoTracking()
+            .CountAsync(x => x.CreatedAtUtc >= since, ct);
+        var pendingOrders = await db.PharmacySupplyOrders.AsNoTracking().CountAsync(x =>
+            x.Status == SupplyOrderStatuses.Submitted ||
+            x.Status == SupplyOrderStatuses.Accepted ||
+            x.Status == SupplyOrderStatuses.Preparing ||
+            x.Status == SupplyOrderStatuses.ReadyForDispatch, ct);
+        var activeShipments = await db.DeliveryShipments.AsNoTracking().CountAsync(x =>
+            x.Status != ShipmentStatuses.Delivered &&
+            x.Status != ShipmentStatuses.PartiallyDelivered &&
+            x.Status != ShipmentStatuses.Failed &&
+            x.Status != ShipmentStatuses.Returned, ct);
+        var deliveredLast30Days = await db.DeliveryShipments.AsNoTracking().CountAsync(x =>
+            x.DeliveredAtUtc >= since &&
+            (x.Status == ShipmentStatuses.Delivered || x.Status == ShipmentStatuses.PartiallyDelivered), ct);
+        var failedShipmentsLast30Days = await db.DeliveryShipments.AsNoTracking().CountAsync(x =>
+            x.CreatedAtUtc >= since &&
+            (x.Status == ShipmentStatuses.Failed || x.Status == ShipmentStatuses.Returned), ct);
+        var unpaidInvoices = await db.SupplyInvoices.AsNoTracking().CountAsync(x =>
+            x.Status != SupplyInvoiceStatuses.Cancelled &&
+            x.PaymentStatus != SupplyPaymentStatuses.Paid &&
+            x.PaymentStatus != SupplyPaymentStatuses.Refunded, ct);
+        var overdueInvoices = await db.SupplyInvoices.AsNoTracking().CountAsync(x =>
+            x.Status != SupplyInvoiceStatuses.Cancelled &&
+            x.PaymentStatus != SupplyPaymentStatuses.Paid &&
+            x.DueAtUtc < now, ct);
+        var openReturns = await db.SupplyReturns.AsNoTracking().CountAsync(x =>
+            x.Status == SupplyReturnStatuses.Requested ||
+            x.Status == SupplyReturnStatuses.Approved ||
+            x.Status == SupplyReturnStatuses.Collected, ct);
+        var completedReturnsLast30Days = await db.SupplyReturns.AsNoTracking().CountAsync(x =>
+            x.Status == SupplyReturnStatuses.Completed && x.CreatedAtUtc >= since, ct);
+        var activeRecalls = await db.MedicineRecalls.AsNoTracking()
+            .CountAsync(x => x.Status == MedicineRecallStatuses.Active, ct);
+        var lowStockBatches = await db.MedicineBatches.AsNoTracking().CountAsync(x =>
+            x.IsActive && x.ExpiryDateUtc > now && x.QuantityAvailable - x.QuantityReserved <= 10, ct);
+        var expiringBatches = await db.MedicineBatches.AsNoTracking().CountAsync(x =>
+            x.IsActive && x.ExpiryDateUtc > now && x.ExpiryDateUtc <= expiringBefore, ct);
+
+        var closedShipments = deliveredLast30Days + failedShipmentsLast30Days;
+        var deliverySuccessRate = closedShipments == 0
+            ? 0m
+            : Math.Round(deliveredLast30Days * 100m / closedShipments, 1);
+        var returnRate = ordersLast30Days == 0
+            ? 0m
+            : Math.Round(completedReturnsLast30Days * 100m / ordersLast30Days, 1);
+
+        return new AdminSupplyOversightDto(
+            activeWarehouses, activePharmacies, ordersLast30Days, pendingOrders,
+            activeShipments, deliveredLast30Days, failedShipmentsLast30Days,
+            unpaidInvoices, overdueInvoices, openReturns, completedReturnsLast30Days,
+            activeRecalls, lowStockBatches, expiringBatches, deliverySuccessRate, returnRate);
+    }
+
     public async Task<SupplyDashboardDto> GetWarehouseDashboardAsync(Guid userId, CancellationToken ct)
     {
         var warehouse = await WarehouseAsync(userId, ct);

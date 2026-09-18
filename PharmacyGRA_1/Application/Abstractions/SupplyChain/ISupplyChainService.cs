@@ -4,6 +4,7 @@ namespace PharmacyProjectGRA.Application.Abstractions.SupplyChain;
 
 public interface ISupplyChainService
 {
+    Task<AdminSupplyOversightDto> GetAdminOversightAsync(CancellationToken ct);
     Task<SupplyDashboardDto> GetWarehouseDashboardAsync(Guid userId, CancellationToken ct);
     Task<IReadOnlyList<MedicineBatchDto>> GetWarehouseBatchesAsync(Guid userId, string? query, CancellationToken ct);
     Task<IReadOnlyList<AdminMedicineBatchDto>> GetAdminBatchesAsync(string? query, CancellationToken ct);

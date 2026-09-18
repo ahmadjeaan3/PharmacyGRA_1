@@ -49,12 +49,29 @@ public class SearchService(
         if (request.IncludeExternalFallback && registeredNearby.Count < request.Take)
         {
             var needed = Math.Max(1, Math.Max(request.ExternalTake, request.Take - registeredNearby.Count));
-            externalNearby = (await GetExternalNearbyInternalAsync(
-                latitude,
-                longitude,
-                request.RadiusInMeters,
-                needed,
-                cancellationToken)).ToList();
+            try
+            {
+                externalNearby = (await GetExternalNearbyInternalAsync(
+                    latitude,
+                    longitude,
+                    request.RadiusInMeters,
+                    needed,
+                    cancellationToken)).ToList();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // Google Places enriches the local pharmacy directory; it must
+                // never make the user's dashboard or map unavailable when the
+                // provider rejects a key, reaches quota, or has an outage.
+                logger.LogWarning(
+                    exception,
+                    "External pharmacy lookup failed; continuing with registered and cached pharmacies.");
+                externalNearby = [];
+            }
 
             if (externalNearby.Count > 0)
             {
