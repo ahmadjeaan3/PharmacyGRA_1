@@ -24,6 +24,7 @@ using PharmacyProjectGRA.Application.Abstractions.Pharmacies;
 using PharmacyProjectGRA.Application.Abstractions.Prescriptions;
 using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.Abstractions.SupplyChain;
+using PharmacyProjectGRA.Application.Abstractions.Sos;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.Features.Medicines;
 using PharmacyProjectGRA.Application.Validators.Auth;
@@ -258,6 +259,26 @@ public static class DependencyInjectionExtensions
                         QueueLimit = 0,
                         AutoReplenishment = true
                     }));
+            options.AddPolicy("PublicUrgentRequest", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromMinutes(15),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
+            options.AddPolicy("PublicUrgentTracking", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
         });
 
         services.AddProblemDetails();
@@ -359,6 +380,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IDonationNetworkService, DonationNetworkService>();
         services.AddScoped<ISupplyChainService, SupplyChainService>();
+        services.AddScoped<IUrgentMedicineRequestService, UrgentMedicineRequestService>();
         services.AddScoped<IMedicineRepository, MedicineRepository>();
         services.AddScoped<IMedicineService, MedicineService>();
         services.AddScoped<IMedicineCatalogImportService, SyrianMedicineCatalogImportService>();

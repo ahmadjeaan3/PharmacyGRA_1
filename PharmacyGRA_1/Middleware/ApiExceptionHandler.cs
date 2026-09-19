@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using PharmacyProjectGRA.Application.Common;
 
 namespace PharmacyProjectGRA.Api.Infrastructure;
 
@@ -18,6 +19,10 @@ public sealed class ApiExceptionHandler(
                 (StatusCodes.Status404NotFound, "Resource not found"),
             UnauthorizedAccessException =>
                 (StatusCodes.Status401Unauthorized, "Authentication failed"),
+            ForbiddenAccessException =>
+                (StatusCodes.Status403Forbidden, "Access denied"),
+            ConflictException =>
+                (StatusCodes.Status409Conflict, "Resource conflict"),
             InvalidOperationException or ArgumentException =>
                 (StatusCodes.Status400BadRequest, "Invalid request"),
             _ =>

@@ -695,7 +695,14 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.Status).HasMaxLength(30);
             entity.Property(x => x.ResolutionNote).HasMaxLength(1000);
             entity.Property(x => x.HandledByName).HasMaxLength(200);
+            entity.Property(x => x.GuestFullName).HasMaxLength(120);
+            entity.Property(x => x.GuestPhoneNumber).HasMaxLength(24);
+            entity.Property(x => x.GuestArea).HasMaxLength(200);
+            entity.Property(x => x.PublicReferenceCode).HasMaxLength(32);
+            entity.Property(x => x.PublicAccessTokenHash).HasMaxLength(64);
             entity.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            entity.HasIndex(x => x.PublicReferenceCode).IsUnique().HasFilter("[PublicReferenceCode] IS NOT NULL");
+            entity.HasIndex(x => x.PublicAccessTokenHash).IsUnique().HasFilter("[PublicAccessTokenHash] IS NOT NULL");
             entity.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         });
 

@@ -2064,6 +2064,18 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GuestArea")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("GuestFullName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("GuestPhoneNumber")
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
                     b.Property<string>("HandledByName")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -2087,6 +2099,14 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("PublicAccessTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PublicReferenceCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("ResolutionNote")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -2099,10 +2119,18 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PublicAccessTokenHash")
+                        .IsUnique()
+                        .HasFilter("[PublicAccessTokenHash] IS NOT NULL");
+
+                    b.HasIndex("PublicReferenceCode")
+                        .IsUnique()
+                        .HasFilter("[PublicReferenceCode] IS NOT NULL");
 
                     b.HasIndex("UserId");
 
@@ -3104,8 +3132,7 @@ namespace PharmacyProjectGRA.Infrastructure.Persistence.Migrations
                     b.HasOne("PharmacyProjectGRA.Domain.Entities.AppUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("User");
                 });
