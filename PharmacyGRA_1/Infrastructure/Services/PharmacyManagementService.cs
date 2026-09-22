@@ -569,6 +569,7 @@ public class PharmacyManagementService(
         var request = await context.MedicineRequests
             .AsNoTracking()
             .Include(x => x.User)
+                .ThenInclude(x => x.MedicalProfile)
             .Include(x => x.Medicine)
             .Include(x => x.SuggestedAlternativeMedicine)
             .Include(x => x.PharmacyProfile)
@@ -589,6 +590,7 @@ public class PharmacyManagementService(
         var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var medicineRequest = await context.MedicineRequests
             .Include(x => x.User)
+                .ThenInclude(x => x.MedicalProfile)
             .Include(x => x.Medicine)
             .Include(x => x.SuggestedAlternativeMedicine)
             .Include(x => x.PharmacyProfile)
@@ -649,6 +651,7 @@ public class PharmacyManagementService(
         var pharmacy = await GetPharmacyReferenceAsync(userId, cancellationToken);
         var medicineRequest = await context.MedicineRequests
             .Include(x => x.User)
+                .ThenInclude(x => x.MedicalProfile)
             .Include(x => x.Medicine)
             .Include(x => x.SuggestedAlternativeMedicine)
             .Include(x => x.PharmacyProfile)

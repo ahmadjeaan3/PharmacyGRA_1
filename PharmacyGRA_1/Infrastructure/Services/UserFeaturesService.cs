@@ -5,6 +5,7 @@ using PharmacyProjectGRA.Application.Abstractions.Notifications;
 using PharmacyProjectGRA.Application.Abstractions.Search;
 using PharmacyProjectGRA.Application.Abstractions.Users;
 using PharmacyProjectGRA.Application.DTOs.Locations;
+using PharmacyProjectGRA.Application.DTOs.Intelligence;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
@@ -213,7 +214,9 @@ public class UserFeaturesService(
                     RadiusInMeters = request.RadiusInMeters,
                     Take = 3,
                     ExternalTake = 3,
-                    IncludeExternalFallback = true,
+                    // Keep routing on registered platform pharmacies. Their stock
+                    // is verifiable and the free OSM/OSRM path needs no API key.
+                    IncludeExternalFallback = false,
                     SortBy = SearchSortByOptions.Distance
                 },
                 cancellationToken);
@@ -255,6 +258,11 @@ public class UserFeaturesService(
     {
         return await searchService.SearchMedicinesAsync(userId, request, cancellationToken);
     }
+
+    public Task<DrugSearchResponseDto?> GetMedicineSearchSuggestionsAsync(
+        string query,
+        CancellationToken cancellationToken = default) =>
+        searchService.GetMedicineSearchSuggestionsAsync(query, cancellationToken);
 
     public async Task<IReadOnlyList<PopularMedicineDto>> GetPopularMedicinesAsync(
         int take,
@@ -578,6 +586,8 @@ public class UserFeaturesService(
             RequestCode = MedicineRequestWorkflowService.GenerateRequestCode(),
             RequestedQuantity = request.RequestedQuantity,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+            ShareMedicalProfileWithPharmacy = request.ShareMedicalProfileWithPharmacy,
+            MedicalProfileSharedAtUtc = request.ShareMedicalProfileWithPharmacy ? DateTime.UtcNow : null,
             Status = MedicineRequestStatuses.Pending,
             StatusUpdatedAtUtc = DateTime.UtcNow
         };

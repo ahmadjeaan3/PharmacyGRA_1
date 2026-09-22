@@ -133,6 +133,27 @@ public class SearchService(
         var aiCanonicalName = aiResolution.CanonicalName;
         var aiExactNames = aiResolution.ExactNames;
 
+        // Catalog imports can contain more than one row for the same commercial
+        // medicine. One copy may carry the Arabic alias while a pharmacy inventory
+        // row points to another copy. Resolve direct matches to their commercial
+        // names first, then include every catalog row with the same name.
+        var directlyMatchedMedicineNames = await context.Medicines
+            .AsNoTracking()
+            .Where(x => x.Name.Contains(normalizedQuery) ||
+                        (x.ArabicName != null && x.ArabicName.Contains(normalizedQuery)) ||
+                        (normalizedNameQuery.Length > 0 && x.ArabicNameNormalized != null &&
+                         x.ArabicNameNormalized.Contains(normalizedNameQuery)) ||
+                        (x.ScientificName != null && x.ScientificName.Contains(normalizedQuery)) ||
+                        (x.ArabicScientificName != null && x.ArabicScientificName.Contains(normalizedQuery)) ||
+                        (normalizedNameQuery.Length > 0 &&
+                         x.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedNameQuery))) ||
+                        (x.Manufacturer != null && x.Manufacturer.Contains(normalizedQuery)))
+            .Select(x => x.Name)
+            .Distinct()
+            .OrderBy(x => x)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
         // Keep the inventory lookup intentionally flat. Loading the medicine,
         // pharmacy, ratings and working hours in one graph caused the user search
         // request to remain pending as the medicine catalogue grew.
@@ -146,15 +167,9 @@ public class SearchService(
                 x.PharmacyProfile.Longitude.HasValue &&
                 x.PharmacyProfile.IsApproved &&
                 x.PharmacyProfile.AppUser.IsActive &&
-                (x.Medicine.Name.Contains(normalizedQuery) ||
-                 (x.Medicine.ArabicName != null && x.Medicine.ArabicName.Contains(normalizedQuery)) ||
-                 (normalizedNameQuery.Length > 0 && x.Medicine.ArabicNameNormalized != null && x.Medicine.ArabicNameNormalized.Contains(normalizedNameQuery)) ||
-                 (x.Medicine.ScientificName != null && x.Medicine.ScientificName.Contains(normalizedQuery)) ||
-                 (x.Medicine.ArabicScientificName != null && x.Medicine.ArabicScientificName.Contains(normalizedQuery)) ||
-                 (normalizedNameQuery.Length > 0 && x.Medicine.Aliases.Any(alias => alias.NormalizedValue.Contains(normalizedNameQuery))) ||
-                 (x.Medicine.Manufacturer != null && x.Medicine.Manufacturer.Contains(normalizedQuery)) ||
-                 aiExactNames.Contains(x.Medicine.Name) ||
-                 (aiCanonicalName != null && x.Medicine.Name.Contains(aiCanonicalName))))
+                (directlyMatchedMedicineNames.Contains(x.Medicine.Name) ||
+                  aiExactNames.Contains(x.Medicine.Name) ||
+                  (aiCanonicalName != null && x.Medicine.Name.Contains(aiCanonicalName))))
             .Select(x => new
             {
                 x.MedicineId,
@@ -194,7 +209,7 @@ public class SearchService(
             x => x.Id,
             x => MapPharmacySummary(x, latitude, longitude));
 
-        var results = inventoryItems
+        var allMatchingResults = inventoryItems
             .Where(x => pharmaciesById.ContainsKey(x.PharmacyProfileId))
             .Select(x => new NearbyMedicineResultDto
             {
@@ -211,16 +226,42 @@ public class SearchService(
                 IsAvailable = x.QuantityAvailable > 0,
                 AvailabilityStatus = x.QuantityAvailable > 0 ? "InStock" : "OutOfStock",
                 SellingPrice = x.SellingPrice,
+                RequestedRadiusMeters = request.RadiusInMeters,
                 Pharmacy = pharmaciesById[x.PharmacyProfileId]
             })
+            .ToList();
+
+        var resultsWithinRadius = allMatchingResults
             .Where(x => x.Pharmacy.DistanceMeters <= request.RadiusInMeters)
             .ToList();
+
+        // A medicine may be available in the platform while every matching
+        // pharmacy is outside the user's selected radius. Returning an empty
+        // list in that case makes a valid inventory row look missing. Keep the
+        // local radius strict when it has matches, otherwise return the nearest
+        // platform matches with an explicit outside-radius marker so the UI can
+        // explain the distance instead of silently hiding the medicine.
+        var usedOutsideRadiusFallback = resultsWithinRadius.Count == 0 && allMatchingResults.Count > 0;
+        var results = usedOutsideRadiusFallback
+            ? allMatchingResults
+            : resultsWithinRadius;
+
+        foreach (var result in results)
+        {
+            result.IsOutsideSearchRadius = result.Pharmacy.DistanceMeters > request.RadiusInMeters;
+        }
+
+        var rankingRadius = usedOutsideRadiusFallback
+            ? Math.Max(
+                request.RadiusInMeters,
+                (int)Math.Ceiling(results.Max(x => x.Pharmacy.DistanceMeters)))
+            : request.RadiusInMeters;
 
         var rankedResults = rankingService.RankMedicineResults(
             results,
             request.SortBy,
             request.MaxResults,
-            request.RadiusInMeters);
+            rankingRadius);
 
         await SaveSearchHistoryAsync(
             userId,
@@ -234,6 +275,43 @@ public class SearchService(
         logger.LogInformation("Medicine search completed with {Count} results.", rankedResults.Count);
 
         return rankedResults;
+    }
+
+    public async Task<DrugSearchResponseDto?> GetMedicineSearchSuggestionsAsync(
+        string query,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_drugSearchOptions.Enabled || string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        var response = await drugSearchClient.SearchAsync(
+            query.Trim(),
+            Math.Clamp(_drugSearchOptions.CandidateLimit, 1, 10),
+            cancellationToken);
+
+        if (response is null)
+        {
+            return null;
+        }
+
+        var minimumScore = string.Equals(response.Status, "exact", StringComparison.OrdinalIgnoreCase)
+            ? _drugSearchOptions.MinimumMatchScore
+            : _drugSearchOptions.MinimumSuggestionScore;
+
+        response.Matches = response.Matches
+            .Where(x => x.Score >= minimumScore && IsUsableAiMedicineName(x.Name))
+            .OrderByDescending(x => x.Score)
+            .Take(_drugSearchOptions.CandidateLimit)
+            .ToList();
+        response.KeyboardMatches = response.KeyboardMatches
+            .Where(x => x.Score >= minimumScore && IsUsableAiMedicineName(x.Name))
+            .OrderByDescending(x => x.Score)
+            .Take(_drugSearchOptions.CandidateLimit)
+            .ToList();
+
+        return response;
     }
 
     private async Task<AiDrugSearchResolution> ResolveAiSearchTermsAsync(

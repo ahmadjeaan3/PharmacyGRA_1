@@ -12,5 +12,8 @@ public class PharmacyRequestDetailsDto : PharmacyRequestSummaryDto
     public string? RequestedMedicineDosageForm { get; set; }
     public string? RequestedMedicineCapacity { get; set; }
     public bool IsRequestedMedicineCurrentlyAvailable { get; set; }
+    public bool MedicalProfileAccessGranted { get; set; }
+    public DateTime? MedicalProfileSharedAtUtc { get; set; }
+    public SharedPatientMedicalProfileDto? SharedMedicalProfile { get; set; }
     public IReadOnlyList<MedicineAlternativeSuggestionDto> AlternativeCandidates { get; set; } = [];
 }

@@ -1,18 +1,56 @@
 import pandas as pd
 
 from app import (
+    GeminiService,
     PharmacyIndex,
     StockoutPredictionRequest,
     calculate_stockout_prediction,
     classify_safety,
     extract_json_payload,
+    looks_like_symptom_question,
     normalize_text,
     settings,
+    symptom_guidance_response,
 )
+
+
+class QuotaExceededError(Exception):
+    status_code = 429
+
+
+class FakeGeminiClient:
+    pass
 
 
 def test_arabic_normalization():
     assert normalize_text("أقراص 500 ملغ") == "اقراص 500 mg"
+
+
+def test_query_rewrite_only_runs_for_contextual_follow_up():
+    history = [{"role": "user", "content": "أخبرني عن Panadol"}]
+
+    assert GeminiService._needs_contextual_rewrite("ما بديله؟", history) is True
+    assert GeminiService._needs_contextual_rewrite("ما أعراض الكريب؟", history) is False
+    assert GeminiService._needs_contextual_rewrite("ما بديله؟", []) is False
+
+
+def test_quota_exhaustion_is_not_retried_immediately():
+    service = GeminiService(settings, FakeGeminiClient())
+    attempts = 0
+
+    def call():
+        nonlocal attempts
+        attempts += 1
+        raise QuotaExceededError("RESOURCE_EXHAUSTED")
+
+    try:
+        service._retry(call, "test operation")
+    except QuotaExceededError:
+        pass
+    else:
+        raise AssertionError("Quota exhaustion must still propagate to the local fallback")
+
+    assert attempts == 1
 
 
 def test_extract_json_payload_accepts_markdown_fence_and_leading_text():
@@ -29,6 +67,24 @@ def test_name_is_not_poison_false_positive():
 def test_overdose_is_urgent_not_generic_refusal():
     result = classify_safety("أخذت جرعة زائدة بالخطأ")
     assert result.action == "overdose"
+
+
+def test_headache_phrase_is_recognized_as_symptom_not_medicine_name():
+    assert looks_like_symptom_question("راسي يؤلمني") is True
+
+
+def test_headache_guidance_asks_for_red_flags_without_prescribing():
+    result = symptom_guidance_response(
+        question="راسي يؤلمني",
+        request_id="test-request",
+        session_id="test-session",
+        started=0.0,
+    )
+
+    assert result.engine == "Symptom Safety Guidance"
+    assert result.requires_pharmacist is True
+    assert "مفاجئ" in result.answer
+    assert "لا تبدأ دواءً جديداً" in result.answer
 
 
 def test_stockout_prediction_uses_recent_consumption_and_safety_stock():

@@ -254,18 +254,46 @@ public static class DatabaseSeeder
         }
 
         builder.InitialCatalog = "master";
-        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            IF DB_ID(@databaseName) IS NULL
-            BEGIN
-                DECLARE @sql nvarchar(max) = N'CREATE DATABASE ' + QUOTENAME(@databaseName);
-                EXEC(@sql);
-            END
-            """;
-        command.Parameters.AddWithValue("@databaseName", databaseName);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        var isLocalDb = builder.DataSource.Contains("(localdb)", StringComparison.OrdinalIgnoreCase);
+        Microsoft.Data.SqlClient.SqlException? lastException = null;
+
+        // LocalDB may need a few seconds to recover when Visual Studio stops and
+        // immediately starts the API again. Raw SqlConnection.OpenAsync does not
+        // use EF Core's configured execution strategy, so retry this bootstrap
+        // connection explicitly instead of crashing on the first startup race.
+        for (var attempt = 1; attempt <= (isLocalDb ? 4 : 1); attempt++)
+        {
+            await using var connection = new Microsoft.Data.SqlClient.SqlConnection(builder.ConnectionString);
+            try
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    IF DB_ID(@databaseName) IS NULL
+                    BEGIN
+                        DECLARE @sql nvarchar(max) = N'CREATE DATABASE ' + QUOTENAME(@databaseName);
+                        EXEC(@sql);
+                    END
+                    """;
+                command.Parameters.AddWithValue("@databaseName", databaseName);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+                return;
+            }
+            catch (Microsoft.Data.SqlClient.SqlException exception) when (isLocalDb)
+            {
+                lastException = exception;
+                if (attempt == 4)
+                {
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+            }
+        }
+
+        throw new InvalidOperationException(
+            "MSSQLLocalDB could not be started after several attempts. Stop duplicate API/debug sessions, " +
+            "then run 'sqllocaldb stop MSSQLLocalDB -k' followed by 'sqllocaldb start MSSQLLocalDB'.",
+            lastException);
     }
 
     private static async Task<bool> MigrationHistoryExistsAsync(

@@ -9,7 +9,7 @@ public sealed class CreateSupplyReturnRequestValidator : AbstractValidator<Creat
     {
         RuleFor(x => x.OrderItemId).NotEmpty();
         RuleFor(x => x.Quantity).GreaterThan(0);
-        RuleFor(x => x.Reason).NotEmpty().MinimumLength(5).MaximumLength(1000);
+        RuleFor(x => x.Reason).NotEmpty().MinimumLength(3).MaximumLength(1000);
     }
 }
 

@@ -484,6 +484,80 @@ def classify_safety(question: str) -> SafetyResult:
     return SafetyResult(action="proceed")
 
 
+SYMPTOM_PHRASES = [
+    "راسي يؤلمني",
+    "راسي يولمني",
+    "رأسي يؤلمني",
+    "الم الراس",
+    "الم الرأس",
+    "وجع راس",
+    "صداع",
+    "عندي الم",
+    "عندي ألم",
+    "بطني يؤلمني",
+    "بطني يولمني",
+    "مغص",
+    "دوخه",
+    "دوخة",
+    "غثيان",
+    "حراره",
+    "حرارة",
+    "حمي",
+    "حمى",
+    "سعال",
+    "كحه",
+    "كحة",
+    "تعبان",
+]
+
+
+def looks_like_symptom_question(question: str) -> bool:
+    """Distinguish symptom descriptions from medicine-name searches."""
+    return contains_any_phrase(normalize_text(question), SYMPTOM_PHRASES)
+
+
+def symptom_guidance_response(
+    question: str,
+    request_id: str,
+    session_id: str,
+    started: float,
+) -> BotResponse:
+    normalized = normalize_text(question)
+    is_headache = contains_any_phrase(
+        normalized,
+        ["راسي", "رأسي", "الراس", "الرأس", "صداع", "وجع راس"],
+    )
+
+    if is_headache:
+        answer = (
+            "سلامتك. ألم الرأس قد يكون له أسباب كثيرة، ولا يمكن تحديد العلاج المناسب من هذه الجملة وحدها. "
+            "أخبرني: متى بدأ؟ هل الألم مفاجئ وشديد جداً؟ وهل معه حرارة، تيبس بالرقبة، قيء متكرر، "
+            "تشوش رؤية، ضعف أو خدر، صعوبة كلام، إغماء، أو إصابة حديثة بالرأس؟\n\n"
+            "إذا كان الصداع مفاجئاً وهو الأسوأ في حياتك، أو ترافق مع أي علامة مما سبق، اطلب تقييماً طبياً "
+            "عاجلاً. إن لم توجد علامات خطر، خذ قسطاً من الراحة واشرب الماء، وراجع صيدلياً أو طبيباً إذا "
+            "استمر الألم أو تكرر. لا تبدأ دواءً جديداً قبل معرفة عمرك، أمراضك، حساسياتك، والأدوية التي تستخدمها."
+        )
+    else:
+        answer = (
+            "سلامتك. وصفتَ عرضاً صحياً وليس اسم دواء، لذلك لن أخمّن علاجاً. أخبرني أين العرض، متى بدأ، "
+            "شدته، والأعراض المرافقة، مع عمرك وأي أمراض مزمنة أو أدوية تستخدمها. إذا كان العرض شديداً أو "
+            "مفاجئاً، أو ترافق مع ضيق نفس، ألم صدر، إغماء، ضعف مفاجئ، أو تدهور سريع، اطلب مساعدة طبية عاجلة."
+        )
+
+    return BotResponse(
+        answer=answer,
+        sources=[],
+        engine="Symptom Safety Guidance",
+        cached=False,
+        session_id=session_id,
+        rewritten_query=question,
+        retrieval_confidence="none",
+        requires_pharmacist=True,
+        request_id=request_id,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+    )
+
+
 # ============================================================
 # 6) State, memory, cache, and rate limiting
 # ============================================================
@@ -1087,6 +1161,16 @@ class GeminiService:
                 return function()
             except Exception as exc:  # SDK exceptions differ by transport/version.
                 last_error = exc
+                status_code = getattr(exc, "status_code", None)
+                is_quota_exhausted = (
+                    status_code == 429 or "RESOURCE_EXHAUSTED" in str(exc)
+                )
+                if is_quota_exhausted:
+                    logger.warning(
+                        "%s stopped without immediate retries because the Gemini quota is exhausted.",
+                        operation_name,
+                    )
+                    break
                 if attempt >= attempts - 1:
                     break
                 sleep_seconds = min(4.0, 0.5 * (2**attempt))
@@ -1101,8 +1185,25 @@ class GeminiService:
         assert last_error is not None
         raise last_error
 
+    @staticmethod
+    def _needs_contextual_rewrite(question: str, history: List[Dict[str, str]]) -> bool:
+        if not history:
+            return False
+
+        contextual_references = re.compile(
+            r"(هذا الدواء|هذه الحبة|ذلك الدواء|الدواء السابق|"
+            r"بديل(?:ه|ها)?|عيار(?:ه|ها)?|جرعت(?:ه|ها)?|"
+            r"نفس الدواء|نفسه|نفسها|\bit\b|\bthat medicine\b|"
+            r"\bthe same medicine\b|\bits alternative\b)",
+            flags=re.IGNORECASE,
+        )
+        return contextual_references.search(question) is not None
+
     def rewrite_query(self, question: str, history: List[Dict[str, str]]) -> QueryRewrite:
-        if not self.cfg.enable_query_rewrite:
+        if (
+            not self.cfg.enable_query_rewrite
+            or not self._needs_contextual_rewrite(question, history)
+        ):
             return QueryRewrite(search_query=question)
 
         prompt = f"""
@@ -1827,6 +1928,17 @@ def ask_bot(payload: QuestionRequest, request: Request) -> BotResponse:
         add_exchange(resources.store, session_id, question, cached_response.answer)
         return cached_response
 
+    if looks_like_symptom_question(question):
+        result = symptom_guidance_response(
+            question=question,
+            request_id=request_id,
+            session_id=session_id,
+            started=started,
+        )
+        add_exchange(resources.store, session_id, question, result.answer)
+        resources.store.set_cached_response(cache_key, result.model_dump(mode="json"))
+        return result
+
     rewrite = resources.gemini.rewrite_query(question, history)
     bundle = resources.index.retrieve(rewrite.search_query)
 
@@ -1930,6 +2042,25 @@ def ask_bot_stream(payload: QuestionRequest, request: Request) -> StreamingRespo
 
         return StreamingResponse(
             cached_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    if looks_like_symptom_question(question):
+        def symptom_generator() -> Iterator[str]:
+            result = symptom_guidance_response(
+                question=question,
+                request_id=request_id,
+                session_id=session_id,
+                started=started,
+            )
+            add_exchange(resources.store, session_id, question, result.answer)
+            resources.store.set_cached_response(cache_key, result.model_dump(mode="json"))
+            yield sse_event("token", {"text": result.answer})
+            yield sse_event("done", result.model_dump(mode="json"))
+
+        return StreamingResponse(
+            symptom_generator(),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

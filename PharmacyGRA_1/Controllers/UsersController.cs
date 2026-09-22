@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using PharmacyProjectGRA.Application.Abstractions.Users;
+using PharmacyProjectGRA.Application.DTOs.Intelligence;
 using PharmacyProjectGRA.Application.DTOs.Users;
 using PharmacyProjectGRA.Domain.Constants;
 
@@ -98,6 +99,25 @@ public class UsersController(IUserFeaturesService userFeaturesService) : Control
         {
             var results = await userFeaturesService.SearchMedicinesAsync(GetCurrentUserId(), request, cancellationToken);
             return Ok(results);
+        });
+
+    [HttpGet("me/medicine-search-suggestions")]
+    [ProducesResponseType(typeof(DrugSearchResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> GetMedicineSearchSuggestions(
+        [FromQuery] string query,
+        CancellationToken cancellationToken) =>
+        await ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
+            {
+                return NoContent();
+            }
+
+            var result = await userFeaturesService.GetMedicineSearchSuggestionsAsync(
+                query.Trim(),
+                cancellationToken);
+            return result is null ? NoContent() : Ok(result);
         });
 
     [HttpGet("me/popular-medicines")]

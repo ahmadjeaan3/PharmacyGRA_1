@@ -1,0 +1,20 @@
+using FluentValidation;
+using PharmacyProjectGRA.Application.DTOs.Sos;
+
+namespace PharmacyProjectGRA.Application.Validators.Sos;
+
+public sealed class CreateUrgentMedicineRequestValidator : AbstractValidator<CreateUrgentMedicineRequest>
+{
+    public CreateUrgentMedicineRequestValidator()
+    {
+        RuleFor(x => x.MedicineName).NotEmpty().Length(2, 200);
+        RuleFor(x => x.Message).MaximumLength(500);
+        RuleFor(x => x.Latitude).InclusiveBetween(-90, 90).When(x => x.Latitude.HasValue);
+        RuleFor(x => x.Longitude).InclusiveBetween(-180, 180).When(x => x.Longitude.HasValue);
+        RuleFor(x => x.AccuracyMeters).InclusiveBetween(0, 50_000).When(x => x.AccuracyMeters.HasValue);
+        RuleFor(x => x).Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Latitude and longitude must be provided together.");
+        RuleFor(x => x.ShareContactAndLocation).Equal(true)
+            .WithMessage("Consent to share contact and location is required.");
+    }
+}

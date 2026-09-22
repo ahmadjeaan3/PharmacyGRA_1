@@ -16,5 +16,7 @@ public class NearbyMedicineResultDto
     public string AvailabilityStatus { get; set; } = string.Empty;
     public decimal? SellingPrice { get; set; }
     public double RankingScore { get; set; }
+    public bool IsOutsideSearchRadius { get; set; }
+    public int RequestedRadiusMeters { get; set; }
     public UserPharmacySummaryDto Pharmacy { get; set; } = new();
 }

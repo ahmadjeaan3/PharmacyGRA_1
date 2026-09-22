@@ -188,9 +188,7 @@ public partial class ChatBotService(
                 ? await BuildLocationSavedResponseAsync(userId, request, cancellationToken)
                 : BuildLocationHelpResponse(),
             ChatIntentTypes.Greeting => BuildGreetingResponse(),
-            _ => request.Latitude.HasValue && request.Longitude.HasValue
-                ? await BuildLocationSavedResponseAsync(userId, request, cancellationToken)
-                : await BuildSmartPharmacyResponseAsync(sessionId, message, cancellationToken)
+            _ => await BuildSmartPharmacyResponseAsync(sessionId, message, cancellationToken)
         };
     }
 
@@ -284,7 +282,9 @@ public partial class ChatBotService(
             Longitude = request.Longitude,
             RadiusInMeters = ResolveRadiusInMeters(message, request.RadiusInMeters, 5000),
             Take = take,
-            IncludeExternalFallback = true,
+            // Platform pharmacies carry verified inventory; paid Google Places
+            // enrichment is intentionally disabled in the free-services mode.
+            IncludeExternalFallback = false,
             ExternalTake = take,
             SortBy = ResolveSortBy(message, request.SortBy, SearchSortByOptions.Distance)
         };
@@ -756,8 +756,7 @@ public partial class ChatBotService(
             return ChatIntentTypes.MedicineSearch;
         }
 
-        if (ContainsAny(normalized, "الموقع", "موقعي", "حدد موقعي", "حدد الموقع", "gps", "location", "my location") ||
-            request.Latitude.HasValue && request.Longitude.HasValue)
+        if (ContainsAny(normalized, "الموقع", "موقعي", "حدد موقعي", "حدد الموقع", "gps", "location", "my location"))
         {
             return ChatIntentTypes.LocationHelp;
         }
@@ -776,7 +775,14 @@ public partial class ChatBotService(
     {
         var cleaned = CollapseWhitespace(normalizedMessage);
         if (string.IsNullOrWhiteSpace(cleaned) ||
-            ContainsAny(cleaned, "مرحبا", "اهلا", "السلام", "شلونك", "كيفك", "كيف الحال", "شو اخبارك", "بطاقتي", "بطاقه", "ملفي", "الموقع", "موقعي", "صيدلية", "صيدليه", "صيدليات", "انهي", "اغلق"))
+            ContainsAny(
+                cleaned,
+                "مرحبا", "اهلا", "السلام", "شلونك", "كيفك", "كيف الحال", "شو اخبارك",
+                "بطاقتي", "بطاقه", "ملفي", "الموقع", "موقعي", "صيدلية", "صيدليه", "صيدليات",
+                "انهي", "اغلق", "ليش", "لماذا", "ماذا", "ما هي", "احكي", "اشرح", "شكرا",
+                "اعراض", "أعراض", "مرض", "الكريب", "الزكام", "الحرارة", "الحمى",
+                "الم", "ألم", "وجع", "يوجع", "يؤلمني", "يولمني", "راسي", "رأسي", "صداع",
+                "مغص", "سعال", "كحة", "غثيان", "دوخة", "تعب", "حرارتي"))
         {
             return false;
         }

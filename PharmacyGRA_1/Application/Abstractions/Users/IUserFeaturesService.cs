@@ -1,4 +1,5 @@
 using PharmacyProjectGRA.Application.DTOs.Users;
+using PharmacyProjectGRA.Application.DTOs.Intelligence;
 
 namespace PharmacyProjectGRA.Application.Abstractions.Users;
 
@@ -44,6 +45,10 @@ public interface IUserFeaturesService
     Task<IReadOnlyList<NearbyMedicineResultDto>> SearchMedicinesAsync(
         Guid userId,
         UserMedicineSearchRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<DrugSearchResponseDto?> GetMedicineSearchSuggestionsAsync(
+        string query,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PopularMedicineDto>> GetPopularMedicinesAsync(

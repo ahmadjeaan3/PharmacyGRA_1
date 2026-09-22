@@ -13,6 +13,8 @@ public class MedicineRequest : BaseEntity
     public string? Note { get; set; }
     public string Status { get; set; } = MedicineRequestStatuses.Pending;
     public string? PharmacyResponseNote { get; set; }
+    public bool ShareMedicalProfileWithPharmacy { get; set; }
+    public DateTime? MedicalProfileSharedAtUtc { get; set; }
     public Guid? SuggestedAlternativeMedicineId { get; set; }
     public DateTime? StatusUpdatedAtUtc { get; set; }
     public DateTime? RespondedAtUtc { get; set; }

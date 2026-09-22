@@ -10,7 +10,12 @@ def _headers() -> dict[str, str]:
 
 
 def test_search_requires_configured_service_key():
-    if settings.service_api_key is None:
+    configured_key = (
+        settings.service_api_key.get_secret_value()
+        if settings.service_api_key is not None
+        else ""
+    )
+    if not configured_key:
         return
 
     with TestClient(app) as client:

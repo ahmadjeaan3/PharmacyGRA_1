@@ -41,6 +41,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
     public DbSet<PharmacySupplyOrder> PharmacySupplyOrders => Set<PharmacySupplyOrder>();
     public DbSet<PharmacySupplyOrderItem> PharmacySupplyOrderItems => Set<PharmacySupplyOrderItem>();
     public DbSet<SupplyOrderItemBatchAllocation> SupplyOrderItemBatchAllocations => Set<SupplyOrderItemBatchAllocation>();
+    public DbSet<PharmacyInventoryBatch> PharmacyInventoryBatches => Set<PharmacyInventoryBatch>();
     public DbSet<DeliveryShipment> DeliveryShipments => Set<DeliveryShipment>();
     public DbSet<DeliveryTrackingEvent> DeliveryTrackingEvents => Set<DeliveryTrackingEvent>();
     public DbSet<SupplyInvoice> SupplyInvoices => Set<SupplyInvoice>();
@@ -373,6 +374,7 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.Property(x => x.RequestCode).HasMaxLength(50);
             entity.Property(x => x.Status).HasMaxLength(50);
             entity.Property(x => x.PharmacyResponseNote).HasMaxLength(1000);
+            entity.Property(x => x.ShareMedicalProfileWithPharmacy).HasDefaultValue(false);
             entity.HasOne(x => x.PharmacyProfile)
                 .WithMany(x => x.MedicineRequests)
                 .HasForeignKey(x => x.PharmacyProfileId)
@@ -563,6 +565,22 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
             entity.HasIndex(x => new { x.PharmacySupplyOrderItemId, x.MedicineBatchId }).IsUnique();
         });
 
+        builder.Entity<PharmacyInventoryBatch>(entity =>
+        {
+            entity.Property(x => x.BatchNumber).HasMaxLength(100);
+            entity.Property(x => x.UnitCost).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.ExpiryDateUtc).HasColumnType("date");
+            entity.HasOne(x => x.PharmacyProfile).WithMany()
+                .HasForeignKey(x => x.PharmacyProfileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Medicine).WithMany()
+                .HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.SupplyOrderItemBatchAllocation).WithOne(x => x.PharmacyInventoryBatch)
+                .HasForeignKey<PharmacyInventoryBatch>(x => x.SupplyOrderItemBatchAllocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.SupplyOrderItemBatchAllocationId).IsUnique();
+            entity.HasIndex(x => new { x.PharmacyProfileId, x.MedicineId, x.ExpiryDateUtc });
+        });
+
         builder.Entity<SupplyInvoice>(entity =>
         {
             entity.Property(x => x.InvoiceNumber).HasMaxLength(50);
@@ -668,7 +686,9 @@ public class PharmacyDbContext(DbContextOptions<PharmacyDbContext> options)
 
         builder.Entity<ChatMessage>(entity =>
         {
-            entity.Property(x => x.Content).HasMaxLength(4000);
+            // Assistant answers may include detailed RAG evidence and can safely
+            // exceed SQL Server's nvarchar(4000) limit.
+            entity.Property(x => x.Content).HasColumnType("nvarchar(max)");
             entity.HasOne(x => x.ChatSession)
                 .WithMany(x => x.Messages)
                 .HasForeignKey(x => x.ChatSessionId)

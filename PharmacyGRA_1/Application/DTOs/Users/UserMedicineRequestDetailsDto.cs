@@ -9,4 +9,5 @@ public class UserMedicineRequestDetailsDto : UserMedicineRequestSummaryDto
     public double? PharmacyLongitude { get; set; }
     public string? PharmacyGoogleMapsUrl { get; set; }
     public bool IsRequestedMedicineCurrentlyAvailable { get; set; }
+    public bool ShareMedicalProfileWithPharmacy { get; set; }
 }

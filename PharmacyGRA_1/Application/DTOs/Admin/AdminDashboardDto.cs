@@ -36,4 +36,16 @@ public class AdminDashboardDto
     public IReadOnlyList<AdminDashboardRequestStatusCountDto> RequestStatusCounts { get; set; } = [];
     public IReadOnlyList<AdminDashboardRecentMedicineRequestDto> RecentMedicineRequests { get; set; } = [];
     public IReadOnlyList<AdminDashboardTopSearchDto> TopSearchQueries { get; set; } = [];
+    public int DemographicUsersTotal { get; set; }
+    public int UsersWithKnownAge { get; set; }
+    public int UsersWithKnownLocation { get; set; }
+    public IReadOnlyList<AdminDashboardDistributionItemDto> AgeGroups { get; set; } = [];
+    public IReadOnlyList<AdminDashboardDistributionItemDto> GeographicDistribution { get; set; } = [];
+}
+
+public class AdminDashboardDistributionItemDto
+{
+    public string Key { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public int Count { get; set; }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using PharmacyProjectGRA.Application.DTOs.Medicines;
 using PharmacyProjectGRA.Application.DTOs.Pharmacies;
 using PharmacyProjectGRA.Application.DTOs.Users;
@@ -234,6 +235,9 @@ internal static class MedicineRequestWorkflowService
             CancelledAtUtc =
                 summary.CancelledAtUtc,
 
+            ShareMedicalProfileWithPharmacy =
+                request.ShareMedicalProfileWithPharmacy,
+
             PharmacyPhoneNumber =
                 summary.PharmacyPhoneNumber,
 
@@ -427,6 +431,17 @@ internal static class MedicineRequestWorkflowService
             CancelledAtUtc =
                 summary.CancelledAtUtc,
 
+            MedicalProfileAccessGranted =
+                request.ShareMedicalProfileWithPharmacy,
+
+            MedicalProfileSharedAtUtc =
+                request.MedicalProfileSharedAtUtc,
+
+            SharedMedicalProfile =
+                request.ShareMedicalProfileWithPharmacy
+                    ? MapSharedMedicalProfile(request.User.MedicalProfile)
+                    : null,
+
             PharmacyName =
                 request.PharmacyProfile.PharmacyName,
 
@@ -458,6 +473,44 @@ internal static class MedicineRequestWorkflowService
             AlternativeCandidates =
                 alternativeCandidates
         };
+    }
+
+    private static SharedPatientMedicalProfileDto MapSharedMedicalProfile(
+        UserMedicalProfile? profile)
+    {
+        var dateOfBirth = profile?.DateOfBirth;
+        return new SharedPatientMedicalProfileDto
+        {
+            HasMedicalProfile = profile is not null,
+            DateOfBirth = dateOfBirth,
+            Age = dateOfBirth.HasValue ? CalculateAge(dateOfBirth.Value) : null,
+            BloodType = profile?.BloodType,
+            Allergies = DeserializeMedicalItems(profile?.AllergiesSerialized),
+            ChronicConditions = DeserializeMedicalItems(profile?.ChronicConditionsSerialized),
+            CurrentMedications = DeserializeMedicalItems(profile?.CurrentMedicationsSerialized),
+            LastUpdatedAtUtc = profile?.LastUpdatedAtUtc
+        };
+    }
+
+    private static int CalculateAge(DateOnly dateOfBirth)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var age = today.Year - dateOfBirth.Year;
+        return dateOfBirth > today.AddYears(-age) ? age - 1 : age;
+    }
+
+    private static IReadOnlyList<string> DeserializeMedicalItems(string? serialized)
+    {
+        if (string.IsNullOrWhiteSpace(serialized)) return [];
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(serialized) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     private static MedicineAlternativeSuggestionDto

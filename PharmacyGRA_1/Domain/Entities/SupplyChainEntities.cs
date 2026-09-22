@@ -141,6 +141,22 @@ public class SupplyOrderItemBatchAllocation : BaseEntity
     public PharmacySupplyOrderItem PharmacySupplyOrderItem { get; set; } = null!;
     public MedicineBatch MedicineBatch { get; set; } = null!;
     public ICollection<SupplyReturnBatchAllocation> ReturnAllocations { get; set; } = [];
+    public PharmacyInventoryBatch? PharmacyInventoryBatch { get; set; }
+}
+
+public class PharmacyInventoryBatch : BaseEntity
+{
+    public Guid PharmacyProfileId { get; set; }
+    public Guid MedicineId { get; set; }
+    public Guid SupplyOrderItemBatchAllocationId { get; set; }
+    public string BatchNumber { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public decimal UnitCost { get; set; }
+    public DateTime ExpiryDateUtc { get; set; }
+    public DateTime ReceivedAtUtc { get; set; } = DateTime.UtcNow;
+    public PharmacyProfile PharmacyProfile { get; set; } = null!;
+    public Medicine Medicine { get; set; } = null!;
+    public SupplyOrderItemBatchAllocation SupplyOrderItemBatchAllocation { get; set; } = null!;
 }
 
 public class DeliveryShipment : BaseEntity

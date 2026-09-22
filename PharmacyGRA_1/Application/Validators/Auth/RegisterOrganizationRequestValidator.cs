@@ -1,13 +1,15 @@
 using FluentValidation;
 using PharmacyProjectGRA.Application.DTOs.Auth;
+using PharmacyProjectGRA.Application.Validation;
 namespace PharmacyProjectGRA.Application.Validators.Auth;
 
 public class RegisterOrganizationRequestValidator : AbstractValidator<RegisterOrganizationRequest>
 {
     public RegisterOrganizationRequestValidator()
     {
-        RuleFor(x => x.FullName).NotEmpty().MaximumLength(150);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress();
+        RuleFor(x => x.FullName).NotEmpty().Length(2, 150)
+            .Must(FieldValidation.IsValidPersonName).WithMessage("Full name contains invalid characters.");
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(254).EmailAddress();
         RuleFor(x => x.Password)
             .NotEmpty()
             .MinimumLength(8)
@@ -16,7 +18,8 @@ public class RegisterOrganizationRequestValidator : AbstractValidator<RegisterOr
             .Matches(@"\d").WithMessage("Password must contain at least one digit.")
             .Matches(@"[^a-zA-Z0-9]").WithMessage("Password must contain at least one special character.");
         RuleFor(x => x.ConfirmPassword).Equal(x => x.Password);
-        RuleFor(x => x.PhoneNumber).NotEmpty().MaximumLength(30);
+        RuleFor(x => x.PhoneNumber).NotEmpty().MaximumLength(30)
+            .Must(FieldValidation.IsValidSyrianPhoneNumber).WithMessage("Phone number is invalid.");
         RuleFor(x => x.OrganizationName).NotEmpty().MaximumLength(200);
         RuleFor(x => x.RegistrationNumber).NotEmpty().MaximumLength(100);
         RuleFor(x => x.City).NotEmpty().MaximumLength(100);
