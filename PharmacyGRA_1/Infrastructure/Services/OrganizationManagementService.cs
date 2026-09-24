@@ -354,30 +354,9 @@ public class OrganizationManagementService(
             ?? throw new KeyNotFoundException(
                 "Donation campaign was not found.");
 
-        var hasDonationOffers =
-            await context.MedicineDonationOffers
-                .AnyAsync(
-                    x =>
-                        x.DonationCampaignId ==
-                        campaign.Id,
-                    cancellationToken);
-
-        var hasAssistanceRequests =
-            await context.MedicineAssistanceRequests
-                .AnyAsync(
-                    x =>
-                        x.DonationCampaignId ==
-                        campaign.Id,
-                    cancellationToken);
-
-        if (
-            hasDonationOffers ||
-            hasAssistanceRequests)
-        {
-            throw new InvalidOperationException(
-                "Campaign cannot be deleted because it has related donation offers or assistance requests. Close or cancel it instead.");
-        }
-
+        // Both campaign foreign keys use DeleteBehavior.SetNull. Deleting a
+        // campaign therefore preserves donation and assistance history while
+        // detaching those records from the removed campaign.
         context.DonationCampaigns.Remove(
             campaign);
 
