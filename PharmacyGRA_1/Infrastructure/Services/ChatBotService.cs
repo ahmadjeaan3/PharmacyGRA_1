@@ -80,7 +80,6 @@ public partial class ChatBotService(
         var now = DateTime.UtcNow;
         var sanitizedMessage = SanitizeMessage(request.Message);
         var effectiveRequest = EnrichRequestWithLocation(request, sanitizedMessage);
-
         var userMessage = new ChatMessage
         {
             ChatSessionId = session.Id,
@@ -90,7 +89,15 @@ public partial class ChatBotService(
             CreatedAtUtc = now
         };
 
-        var response = await BuildBotResponseAsync(userId, session.Id, sanitizedMessage, effectiveRequest, cancellationToken);
+        // The conversational assistant is Gemini-first. Platform operations remain
+        // available through their dedicated screens/API endpoints, while every
+        // normal chat question follows one consistent AI conversation path.
+        var response = DetectIntent(sanitizedMessage, effectiveRequest) == ChatIntentTypes.EndSession
+            ? BuildEndSessionResponse()
+            : await BuildSmartPharmacyResponseAsync(
+                session.Id,
+                sanitizedMessage,
+                cancellationToken);
 
         var botTimestamp = DateTime.UtcNow;
         var botMessage = new ChatMessage
@@ -234,7 +241,7 @@ public partial class ChatBotService(
 
         if (aiResponse is null || string.IsNullOrWhiteSpace(aiResponse.Answer))
         {
-            return BuildUnknownResponse();
+            return BuildUnknownResponse(message);
         }
 
         return new InternalBotResponse
@@ -584,22 +591,38 @@ public partial class ChatBotService(
             ShouldEndSession = true
         };
 
-    private static InternalBotResponse BuildUnknownResponse() =>
-        new()
+    private static InternalBotResponse BuildUnknownResponse(string? message = null)
+    {
+        var normalized = NormalizeForIntent(message ?? string.Empty);
+        var asksForConsultation = ContainsAny(
+            normalized,
+            "استشارة", "استشاره", "نصيحة", "نصيحه", "مشكلة صحية", "مشكله صحيه",
+            "consultation", "medical advice", "health advice");
+
+        return new InternalBotResponse
         {
             DetectedIntent = ChatIntentTypes.Unknown,
-            ReplyMessage = "أستطيع مساعدتك في البحث عن دواء، عرض أقرب الصيدليات، أو إظهار بطاقتك الصحية. جرّب مثلًا: ابحث عن Panadol، أو أين أقرب 3 صيدليات؟",
+            ReplyMessage = asksForConsultation
+                ? "أكيد، احكي لي ما المشكلة أو الأعراض التي تشعر بها، متى بدأت، شدتها، وعمرك، واذكر الأمراض المزمنة والحساسيات والأدوية الحالية إن وجدت. سأعطيك معلومات عامة وآمنة وأوضح لك متى تحتاج مراجعة الطبيب أو الصيدلي، لكن لا أستطيع تشخيص الحالة أو وصف علاج شخصي."
+                : "فهمت سؤالك، لكنه لا يبدو طلب بحث عن دواء. اكتب سؤالك الصحي أو الدوائي بشكل مباشر وسأجيبك بالمعلومات العامة المتاحة، أو اذكر الأعراض والتفاصيل الأساسية إذا كنت تريد استشارة عامة. لا تعتمد على الشات في الحالات الطارئة.",
+            RequiresPharmacist = asksForConsultation,
             SuggestedActions =
             [
-                BuildUpdateLocationAction(),
+                new ChatBotActionDto
+                {
+                    ActionType = "DescribeHealthConcern",
+                    Label = "اكتب تفاصيل الاستشارة",
+                    Notes = "اذكر الأعراض ومدتها وشدتها والعمر والأمراض والأدوية والحساسيات."
+                },
                 new ChatBotActionDto
                 {
                     ActionType = "SearchMedicine",
-                    Label = "ابحث عن دواء",
-                    Notes = "اكتب اسم الدواء كما تعرفه تجاريًا أو علميًا."
+                    Label = "البحث عن دواء متوفر",
+                    Notes = "إذا كنت تريد البحث في الصيدليات، اكتب: ابحث عن، ثم اسم الدواء."
                 }
             ]
         };
+    }
 
     private async Task SaveUserLocationAsync(Guid userId, SendChatMessageRequest request, CancellationToken cancellationToken)
     {
@@ -635,8 +658,88 @@ public partial class ChatBotService(
     private async Task<ChatSession> GetOwnedSessionForWriteAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
     {
         return await context.ChatSessions
+            .Include(x => x.Messages)
             .FirstOrDefaultAsync(x => x.Id == sessionId && x.UserId == userId, cancellationToken)
             ?? throw new KeyNotFoundException("Chat session was not found.");
+    }
+
+    private static string ResolveFollowUpMessage(
+        string message,
+        IEnumerable<ChatMessage> messages)
+    {
+        if (!IsMedicineFollowUp(message))
+        {
+            return message;
+        }
+
+        var orderedMessages = messages
+            .OrderBy(x => x.SentAtUtc)
+            .ToList();
+        string? medicine = null;
+        DateTime? explicitMentionAt = null;
+
+        // Find the last medicine the user named explicitly.
+        foreach (var item in orderedMessages.Where(
+                     x => x.SenderType == ChatSenderType.User))
+        {
+            var candidate = ExtractMedicineReference(item.Content);
+            if (candidate is not null)
+            {
+                medicine = candidate;
+                explicitMentionAt = item.SentAtUtc;
+            }
+        }
+
+        if (explicitMentionAt.HasValue)
+        {
+            // Pin the subject to the first grounded result returned for that
+            // explicit question. Later low-confidence answers cannot replace it.
+            var canonicalMedicine = orderedMessages
+                .Where(x =>
+                    x.SenderType == ChatSenderType.System &&
+                    x.SentAtUtc > explicitMentionAt.Value)
+                .Select(x => ExtractMedicineReference(x.Content))
+                .FirstOrDefault(x => x is not null);
+            medicine = canonicalMedicine ?? medicine;
+        }
+
+        return medicine is null
+            ? message
+            : $"بخصوص دواء {medicine}: {message}";
+    }
+
+    private static bool IsMedicineFollowUp(string message)
+    {
+        var normalized = NormalizeForIntent(message);
+        return ContainsAny(
+            normalized,
+            "ما مادته", "مادته الفعاله", "الماده الفعاله", "ما عياره", "عياره",
+            "هل له بديل", "ما بديله", "بديله", "بدائل له", "اعراضه", "اثاره",
+            "جرعته", "استعماله", "استطبابه", "هل يناسبني", "هل هو امن",
+            "active ingredient", "its ingredient", "alternative", "substitute",
+            "its dose", "side effects");
+    }
+
+    private static string? ExtractMedicineReference(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var namedMatch = MedicineNameInAnswerRegex().Match(text);
+        if (namedMatch.Success)
+        {
+            return CollapseWhitespace(namedMatch.Groups["name"].Value).Trim();
+        }
+
+        var explicitQuestionMatch = MedicineInQuestionRegex().Match(text);
+        if (explicitQuestionMatch.Success)
+        {
+            return CollapseWhitespace(explicitQuestionMatch.Groups["medicine"].Value).Trim();
+        }
+
+        return null;
     }
 
     private async Task<ChatSession> GetOwnedSessionAsync(Guid userId, Guid sessionId, bool includeMessages, CancellationToken cancellationToken)
@@ -751,7 +854,7 @@ public partial class ChatBotService(
             return ChatIntentTypes.NearestPharmacies;
         }
 
-        if (ContainsAny(normalized, "دواء", "ابحث", "ابحث عن", "متوفر", "موجود", "medicine", "search", "available", "find"))
+        if (IsExplicitMedicineSearch(normalized))
         {
             return ChatIntentTypes.MedicineSearch;
         }
@@ -766,9 +869,42 @@ public partial class ChatBotService(
             return ChatIntentTypes.Greeting;
         }
 
+        // A pronoun-based medicine follow-up is a knowledge question, not an
+        // inventory search. Context resolution will attach the medicine name.
+        if (IsMedicineFollowUp(normalized))
+        {
+            return ChatIntentTypes.Unknown;
+        }
+
         return LooksLikeMedicineQuery(normalized)
             ? ChatIntentTypes.MedicineSearch
             : ChatIntentTypes.Unknown;
+    }
+
+    private static bool IsExplicitMedicineSearch(string normalizedMessage)
+    {
+        if (ContainsAny(
+                normalizedMessage,
+                "استشارة", "استشاره", "نصيحة", "نصيحه", "تأثير", "اثر", "أثر",
+                "ماذا يحدث", "ماذا يحصل", "ما بصير", "شو بصير", "اضرار", "أضرار",
+                "اعراض جانبية", "أعراض جانبية", "جرعة", "جرعه", "عدد موصوف", "وصفه الدكتور",
+                "consultation", "advice", "side effect", "overdose", "dose"))
+        {
+            return false;
+        }
+
+        var hasSearchVerb = ContainsAny(
+            normalizedMessage,
+            "ابحث", "ابحث عن", "دور على", "وين الاقي", "وين ألاقي", "اريد شراء", "أريد شراء",
+            "search", "search for", "find", "buy");
+        var asksAvailability = ContainsAny(
+            normalizedMessage,
+            "هل يوجد", "هل في", "متوفر", "متوفر وين", "موجود وين", "وين موجود", "available", "in stock");
+        var mentionsMedicine = ContainsAny(
+            normalizedMessage,
+            "دواء", "دوا", "حبوب", "شراب", "مرهم", "medicine", "drug", "tablet", "syrup");
+
+        return asksAvailability || hasSearchVerb && mentionsMedicine;
     }
 
     private static bool LooksLikeMedicineQuery(string normalizedMessage)
@@ -1271,6 +1407,12 @@ public partial class ChatBotService(
 
     [GeneratedRegex(@"(?<lat>-?\d{1,2}(?:[.,]\d+)?)\s*[,;/]\s*(?<lng>-?\d{1,3}(?:[.,]\d+)?)", RegexOptions.IgnoreCase)]
     private static partial Regex CoordinatePairRegex();
+
+    [GeneratedRegex(@"(?:الاسم\s*التجاري|اسم\s*الدواء)\s*:\s*(?<name>[^\r\n•]+?)\s*(?=•|\r|\n|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex MedicineNameInAnswerRegex();
+
+    [GeneratedRegex(@"(?:عن|دواء\s+اسمه|دواء)\s+(?<medicine>[\p{L}\p{N}][\p{L}\p{N}\s+./-]{1,80}?)(?=[؟?!.،,\r\n]|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex MedicineInQuestionRegex();
 
     private sealed class InternalBotResponse
     {

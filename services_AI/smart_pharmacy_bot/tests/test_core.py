@@ -9,6 +9,7 @@ from app import (
     extract_json_payload,
     looks_like_symptom_question,
     normalize_text,
+    no_context_response,
     settings,
     symptom_guidance_response,
 )
@@ -16,6 +17,10 @@ from app import (
 
 class QuotaExceededError(Exception):
     status_code = 429
+
+
+class UnsupportedRegionError(Exception):
+    status_code = 400
 
 
 class FakeGeminiClient:
@@ -53,6 +58,25 @@ def test_quota_exhaustion_is_not_retried_immediately():
     assert attempts == 1
 
 
+def test_non_retryable_gemini_client_error_is_not_retried():
+    service = GeminiService(settings, FakeGeminiClient())
+    attempts = 0
+
+    def call():
+        nonlocal attempts
+        attempts += 1
+        raise UnsupportedRegionError("User location is not supported")
+
+    try:
+        service._retry(call, "test operation")
+    except UnsupportedRegionError:
+        pass
+    else:
+        raise AssertionError("A rejected Gemini request must still propagate")
+
+    assert attempts == 1
+
+
 def test_extract_json_payload_accepts_markdown_fence_and_leading_text():
     fenced = 'Here is the JSON requested:\n```json\n{"search_query":"Panadol 500"}\n```'
 
@@ -67,6 +91,25 @@ def test_name_is_not_poison_false_positive():
 def test_overdose_is_urgent_not_generic_refusal():
     result = classify_safety("أخذت جرعة زائدة بالخطأ")
     assert result.action == "overdose"
+
+
+def test_dialect_overdose_question_is_routed_to_urgent_safety():
+    result = classify_safety(
+        "ما تأثير شرب الدواء اكتر من العدد الموصوف من قبل الدكتور"
+    )
+    assert result.action == "overdose"
+
+
+def test_consultation_request_gets_a_relevant_local_fallback():
+    result = no_context_response(
+        request_id="test-request",
+        session_id="test-session",
+        rewritten_query="بدي استشارة طبية",
+        started=0.0,
+    )
+
+    assert "اكتب ما المشكلة أو الأعراض" in result.answer
+    assert result.requires_pharmacist is True
 
 
 def test_headache_phrase_is_recognized_as_symptom_not_medicine_name():
